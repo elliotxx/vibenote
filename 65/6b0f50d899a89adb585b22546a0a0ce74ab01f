@@ -1,0 +1,43 @@
+src/components/HoverMinimap.vue
+  s_b2a1468ec91afb::t_f4a99f864c2eb2 1-1804
+src/App.vue
+  s_b2a1468ec91afb::t_f4a99f864c2eb2 249,328-337
+  s_b2a1468ec91afb::t_8a65d77bd16e8b 338-339
+src/editor/minimapModel.ts
+  s_b2a1468ec91afb::t_f4a99f864c2eb2 1-992
+src/components/EditorPane.vue
+  s_b2a1468ec91afb::t_f4a99f864c2eb2 18,34,101,104,250-277,421,907,1174-1179,1185,2293,2343-2346,2454-2458,3896-3913,4076-4090
+tests/e2e/hover-minimap.spec.ts
+  s_b2a1468ec91afb::t_f4a99f864c2eb2 1-1082
+src/style.css
+  s_b2a1468ec91afb::t_f4a99f864c2eb2 1437-1610,1925-1929,2372,2375
+  s_b2a1468ec91afb::t_b2321318f95a9f 2373-2374,2376
+tests/unit/minimap-model.test.mjs
+  s_b2a1468ec91afb::t_f4a99f864c2eb2 1-225
+src/stores/workspace.ts
+  s_b2a1468ec91afb::t_f4a99f864c2eb2 13,68,83,261,263-270,275,284,289,352
+docs/design/2026-12-10-hover-document-minimap.md
+  s_b2a1468ec91afb::t_ac255df75b2755 1-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "656b0f50d899a89adb585b22546a0a0ce74ab01f",
+  "prompts": {},
+  "sessions": {
+    "s_b2a1468ec91afb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fd2-221a-7fe1-9b61-64cc905d544a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7164aa10d780c4": 1,
+    "t_ac255df75b2755": 1,
+    "t_e1ba12f6d34d68": 1,
+    "t_f4a99f864c2eb2": 1
+  }
+}
