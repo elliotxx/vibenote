@@ -10,6 +10,7 @@ export type Settings = {
   defaultLanguage: string
   imageStorage: ImageStorageMode
   priorityLineEmphasis: boolean
+  hoverMinimap: boolean
   ai: AiSettings
 }
 
@@ -64,6 +65,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     defaultLanguage: 'markdown',
     imageStorage: 'beside-file',
     priorityLineEmphasis: false,
+    hoverMinimap: false,
     ai: { ...defaultAiSettings },
   })
 
@@ -78,6 +80,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       Object.assign(settings, parsed)
       settings.imageStorage = parsed.imageStorage === 'app-data' ? 'app-data' : 'beside-file'
       settings.priorityLineEmphasis = parsed.priorityLineEmphasis === true
+      settings.hoverMinimap = parsed.hoverMinimap === true
       settings.ai = { ...defaultAiSettings, ...parsed.ai, hasApiKey: false }
     }
     settings.ai = { ...settings.ai, ...(await window.vibenote.ai.getSettings()) }
@@ -255,13 +258,21 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
-  async function saveSettings() {
+  function persistLocalSettings() {
     localStorage.setItem('vibenote:settings', JSON.stringify(settings))
+  }
+
+  function saveLocalSettings() {
+    persistLocalSettings()
+  }
+
+  async function saveSettings() {
+    persistLocalSettings()
     window.vibenote.settings.setTheme(settings.theme)
     try {
       const saved = await window.vibenote.ai.saveSettings(aiSettingsPayload())
       settings.ai = saved
-      localStorage.setItem('vibenote:settings', JSON.stringify(settings))
+      persistLocalSettings()
     } catch (error) {
       console.error('Failed to save AI settings', error)
     }
@@ -270,12 +281,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function setAiApiKey(apiKey: string) {
     await window.vibenote.ai.saveSettings(aiSettingsPayload())
     settings.ai = await window.vibenote.ai.setApiKey(apiKey)
-    localStorage.setItem('vibenote:settings', JSON.stringify(settings))
+    persistLocalSettings()
   }
 
   async function clearAiApiKey() {
     settings.ai = await window.vibenote.ai.clearApiKey()
-    localStorage.setItem('vibenote:settings', JSON.stringify(settings))
+    persistLocalSettings()
   }
 
   async function testAiConnection() {
@@ -338,6 +349,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     archiveStream,
     searchLibrary,
     openSearchResult,
+    saveLocalSettings,
     saveSettings,
     setAiApiKey,
     clearAiApiKey,
