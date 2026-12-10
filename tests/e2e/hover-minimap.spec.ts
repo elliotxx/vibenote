@@ -502,6 +502,7 @@ test.describe('hover document minimap', () => {
     await expect(page.getByText(/移至编辑区最右缘|原型演示/)).toHaveCount(0)
 
     const scroller = page.locator('.cm-scroller')
+    const scrollTop = () => scroller.evaluate(el => el.scrollTop)
     const scrollbarWidth = () => scroller.evaluate(el => el.offsetWidth - el.clientWidth)
     if (await scrollbarWidth()) {
       // Reproduce overlay layout on platforms whose default scrollbar takes up space.
@@ -555,32 +556,52 @@ test.describe('hover document minimap', () => {
     expect(openLayout.alpha).toBeGreaterThan(0)
     expect(openLayout.alpha).toBeLessThan(1)
 
-    // Click bottom of track -> jumps to end of document content cleanly (END_MARKER_LINE visible, not tail blank)
-    const track = await page.locator('.hover-minimap-track').boundingBox()
-    await page.mouse.click(track!.x + track!.width / 2, track!.y + track!.height - 4)
-    await expect(page.locator('.cm-line').filter({ hasText: 'END_MARKER_LINE' })).toBeVisible({ timeout: 3_000 })
-    const scrollAtBottom = await page.evaluate(() => document.querySelector('.cm-scroller')!.scrollTop)
+    // Drag to the end and verify the last line is still in the viewport.
+    const track = (await page.locator('.hover-minimap-track').boundingBox())!
+    const lens = page.locator('.hover-minimap-viewport')
+    const initialLens = (await lens.boundingBox())!
+    const trackX = track.x + track.width / 2
+    await page.mouse.move(trackX, initialLens.y + initialLens.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(trackX, track.y + track.height - 1, { steps: 6 })
+    await page.mouse.up()
+    await expect(page.locator('.cm-line').filter({ hasText: 'END_MARKER_LINE' })).toBeInViewport()
+    const scrollAtBottom = await scrollTop()
     expect(scrollAtBottom).toBeGreaterThan(5000)
 
     // Drag viewport lens back toward middle
-    const lensBox = await page.locator('.hover-minimap-viewport').boundingBox()
-    await page.mouse.move(lensBox!.x + lensBox!.width / 2, lensBox!.y + lensBox!.height / 2)
+    const bottomLens = (await lens.boundingBox())!
+    expect(Math.abs(bottomLens.y + bottomLens.height - (track.y + track.height))).toBeLessThanOrEqual(1)
+    const midY = track.y + track.height * 0.48
+    await page.mouse.move(trackX, bottomLens.y + bottomLens.height / 2)
     await page.mouse.down()
-    await page.mouse.move(lensBox!.x + lensBox!.width / 2, track!.y + track!.height * 0.45, { steps: 6 })
+    await page.mouse.move(trackX, midY, { steps: 6 })
     const duringDragLayout = await page.evaluate(() => {
       const contentEl = document.querySelector('.cm-content')!.getBoundingClientRect()
       return { left: contentEl.left, width: contentEl.width }
     })
     expect(duringDragLayout).toEqual({ left: beforeLayout.left, width: beforeLayout.width })
     // Releasing over the scrollbar lane should keep the minimap open.
-    await page.mouse.move(host!.x + host!.width - 4, track!.y + track!.height * 0.45)
+    await page.mouse.move(host!.x + host!.width - 4, midY)
     await page.mouse.up()
 
-    const afterMidDragScroll = await page.evaluate(() => document.querySelector('.cm-scroller')!.scrollTop)
-    expect(afterMidDragScroll).toBeLessThan(scrollAtBottom * 0.75)
-    expect(afterMidDragScroll).toBeGreaterThan(scrollAtBottom * 0.15)
     await page.waitForTimeout(320)
     await expect(page.locator('.hover-minimap')).toBeVisible()
+    const afterMidDragScroll = await scrollTop()
+    expect(afterMidDragScroll).toBeLessThan(scrollAtBottom * 0.75)
+    expect(afterMidDragScroll).toBeGreaterThan(scrollAtBottom * 0.15)
+
+    // Click above the lens to jump to content shown in the current sliding window.
+    const clickY = track.y + 100
+    expect(clickY).toBeLessThan((await lens.boundingBox())!.y)
+    await page.mouse.click(trackX, clickY)
+    // Let the click's anchor correction settle before reading the final position.
+    await page.evaluate(() => new Promise<void>(resolve => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    }))
+    const afterTrackClickScroll = await scrollTop()
+    expect(afterTrackClickScroll).toBeGreaterThan(scrollAtBottom * 0.40)
+    expect(afterTrackClickScroll).toBeLessThan(afterMidDragScroll)
 
     // Leaving right edge closes after ~260ms
     await page.mouse.move(host!.x + 80, host!.y + 80)

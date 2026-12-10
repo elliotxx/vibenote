@@ -98,30 +98,70 @@ test('computeMinimapLayout adapts breakpoints, reserves scrollbar gutter, disabl
   assert.equal(tooNarrow.trackHeight, 0)
 })
 
-test('computeViewportMapping supports 1:1 medium docs and sliding window for ultra-long docs', () => {
-  const mapping = computeViewportMapping({
-    trackHeight: 500,
-    mapContentHeight: 25000,
-    realDocHeight: 240000,
-    clientHeight: 600,
-    maxDocScroll: 239400,
-    scrollTop: 119700,
-  })
+const overflowingViewport = {
+  trackHeight: 600,
+  mapContentHeight: 2000,
+  realDocHeight: 20000,
+  clientHeight: 600,
+  maxDocScroll: 19400,
+  scrollTop: 9700,
+}
+
+test('track clicks center the displayed document position within an overflowing minimap', () => {
+  const { trackHeight, maxDocScroll } = overflowingViewport
+  const mapping = computeViewportMapping(overflowingViewport)
   assert.equal(mapping.valid, true)
   assert.equal(mapping.overflowsTrack, true)
-  assert.equal(mapping.lensHeight >= MINIMAP_MIN_LENS_HEIGHT, true)
-  assert.equal(mapping.windowOffset, 0.5 * (25000 - 500))
-  assert.equal(Math.round(mapping.lensTop), Math.round(mapping.lensTravel / 2))
+  assert.equal(mapping.displayedHeight, trackHeight)
+  assert.equal(mapping.virtualHeight, 2000)
+  assert.equal(mapping.scaleDocToMap, 0.1)
+  assert.equal(mapping.clientHeight, 600)
+  assert.equal(mapping.lensHeight, 60)
+  assert.equal(mapping.windowOffset, 700)
+  assert.equal(mapping.lensTop, mapping.lensTravel / 2)
+  assert.equal(scrollTopForTrackClick(100, mapping, maxDocScroll), 7700)
+  assert.equal(scrollTopForTrackClick(0, mapping, maxDocScroll), 6700)
+  assert.equal(scrollTopForTrackClick(trackHeight, mapping, maxDocScroll), 12700)
 
-  // Clicking top, middle, bottom never exceeds [0, maxDocScroll]
-  assert.equal(scrollTopForTrackClick(0, mapping, 239400), 0)
-  const midTarget = scrollTopForTrackClick(250, mapping, 239400)
-  assert.ok(Math.abs(midTarget - 119700) < 250)
-  assert.equal(scrollTopForTrackClick(500, mapping, 239400), 239400)
+  const atTop = computeViewportMapping({ ...overflowingViewport, scrollTop: 0 })
+  const atBottom = computeViewportMapping({ ...overflowingViewport, scrollTop: maxDocScroll })
+  assert.equal(scrollTopForTrackClick(0, atTop, maxDocScroll), 0)
+  assert.equal(scrollTopForTrackClick(trackHeight, atBottom, maxDocScroll), maxDocScroll)
+})
 
-  // Dragging respects locked maxDocScroll snapshot
-  const dragged = scrollTopForDrag(mapping.lensTop, 1000, mapping.lensTravel, 180000)
-  assert.equal(dragged, 180000)
+test('track clicks use the displayed map height for a non-overflowing document', () => {
+  const maxDocScroll = 1800
+  const mapping = computeViewportMapping({
+    trackHeight: 600,
+    mapContentHeight: 300,
+    realDocHeight: 2400,
+    clientHeight: 600,
+    maxDocScroll,
+    scrollTop: 0,
+  })
+  assert.equal(mapping.overflowsTrack, false)
+  assert.equal(mapping.displayedHeight, 300)
+  assert.equal(scrollTopForTrackClick(0, mapping, maxDocScroll), 0)
+  assert.equal(scrollTopForTrackClick(150, mapping, maxDocScroll), maxDocScroll / 2)
+  assert.equal(scrollTopForTrackClick(300, mapping, maxDocScroll), maxDocScroll)
+})
+
+test('lens dragging spans the full locked scroll range from different window offsets', () => {
+  const maxDocScroll = 239400
+  const lockedMaxDocScroll = 180000
+  for (const scrollTop of [0, maxDocScroll / 2, maxDocScroll]) {
+    const { lensHeight, lensTop, lensTravel } = computeViewportMapping({
+      ...overflowingViewport,
+      mapContentHeight: 10000,
+      realDocHeight: 240000,
+      maxDocScroll,
+      scrollTop,
+    })
+    assert.equal(lensHeight, MINIMAP_MIN_LENS_HEIGHT)
+    assert.equal(scrollTopForDrag(lensTop, -lensTravel, lensTravel, lockedMaxDocScroll), 0)
+    assert.equal(scrollTopForDrag(lensTop, lensTravel / 2 - lensTop, lensTravel, lockedMaxDocScroll), lockedMaxDocScroll / 2)
+    assert.equal(scrollTopForDrag(lensTop, lensTravel, lensTravel, lockedMaxDocScroll), lockedMaxDocScroll)
+  }
 })
 
 test('computeVisibleSlice bounds draw count to viewport capacity on huge docs', () => {

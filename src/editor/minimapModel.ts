@@ -32,6 +32,9 @@ export type MinimapViewportMapping = {
   valid: boolean
   overflowsTrack: boolean
   displayedHeight: number
+  virtualHeight: number
+  scaleDocToMap: number
+  clientHeight: number
   windowOffset: number
   lensTop: number
   lensHeight: number
@@ -854,6 +857,9 @@ export function computeViewportMapping(params: {
       valid: false,
       overflowsTrack: false,
       displayedHeight: 0,
+      virtualHeight: 0,
+      scaleDocToMap: 0,
+      clientHeight: 0,
       windowOffset: 0,
       lensTop: 0,
       lensHeight: 0,
@@ -871,6 +877,9 @@ export function computeViewportMapping(params: {
       valid: true,
       overflowsTrack: false,
       displayedHeight,
+      virtualHeight: displayedHeight,
+      scaleDocToMap: displayedHeight / realDocHeight,
+      clientHeight,
       windowOffset: 0,
       lensTop: 0,
       lensHeight: displayedHeight,
@@ -893,6 +902,9 @@ export function computeViewportMapping(params: {
     valid: true,
     overflowsTrack,
     displayedHeight,
+    virtualHeight,
+    scaleDocToMap: virtualHeight / realDocHeight,
+    clientHeight,
     windowOffset,
     lensTop,
     lensHeight,
@@ -908,6 +920,12 @@ export function scrollTopForTrackClick(
 ): number {
   if (!mapping.valid || mapping.lensTravel <= 0 || maxDocScroll <= 0 || !Number.isFinite(trackY)) {
     return 0
+  }
+  if (mapping.scaleDocToMap > 0 && mapping.clientHeight > 0) {
+    const clampedTrackY = clamp(trackY, 0, mapping.displayedHeight)
+    const mapY = mapping.windowOffset + clampedTrackY
+    const docY = mapY / mapping.scaleDocToMap
+    return clamp(docY - mapping.clientHeight / 2, 0, maxDocScroll)
   }
   const targetLensTop = clamp(trackY - mapping.lensHeight / 2, 0, mapping.lensTravel)
   return (targetLensTop / mapping.lensTravel) * maxDocScroll

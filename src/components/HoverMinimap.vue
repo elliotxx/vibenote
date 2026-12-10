@@ -94,6 +94,9 @@ const currentMapping = ref<MinimapViewportMapping>({
   valid: false,
   overflowsTrack: false,
   displayedHeight: 0,
+  virtualHeight: 0,
+  scaleDocToMap: 0,
+  clientHeight: 0,
   windowOffset: 0,
   lensTop: 0,
   lensHeight: 0,
@@ -1050,7 +1053,10 @@ function drawCanvasFrame() {
     return
   }
 
-  if (!dragging.value && (structureDirty || cachedBlocks.length === 0)) {
+  if (
+    !dragging.value
+    && (structureDirty || cachedBlocks.length === 0 || Math.abs(cachedDocHeight - currentScrollMetrics.value.realDocHeight) > 1)
+  ) {
     if (!rebuildStructure(editor)) {
       failClosedHide()
       return
@@ -1425,7 +1431,8 @@ function onTrackPointerDown(event: PointerEvent) {
     let viewportOffset = 0
     if (!pinnedTop && !pinnedBottom) {
       try {
-        const probeY = clamp(targetScroll + editor.scrollDOM.clientHeight * 0.25, 0, Math.max(0, metrics.realDocHeight - 1))
+        const docPadTop = Math.max(0, editor.documentPadding.top)
+        const probeY = clamp(targetScroll + editor.scrollDOM.clientHeight * 0.5, 0, Math.max(0, metrics.realDocHeight - 1)) + docPadTop
         const info = editor.lineBlockAtHeight(probeY)
         anchorPos = clamp(info.from, 0, editor.state.doc.length)
         viewportOffset = info.top - targetScroll
@@ -1509,12 +1516,6 @@ function onTrackPointerMove(event: PointerEvent) {
   if (!panelOpen.value || props.modalOpen) return
   updateHoveredBlockFromClientY(event.clientY)
   if (!dragging.value || event.pointerId !== activePointerId) return
-  if (props.modalOpen) {
-    releaseDragCapture()
-    hoverOpen.value = false
-    emitActiveState()
-    return
-  }
   const editor = props.view
   if (!editor) {
     releaseDragCapture()
@@ -1540,7 +1541,6 @@ function onTrackPointerUp(event: PointerEvent) {
   if (activePointerId !== null && event.pointerId !== activePointerId) return
   const shouldConvergeClick = !dragDidMove && pendingClick !== null
   releaseDragCapture()
-  dragging.value = false
   structureDirty = true
   emitActiveState()
   if (shouldConvergeClick) {
