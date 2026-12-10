@@ -1,0 +1,47 @@
+src/components/HoverMinimap.vue
+  s_067837f4d75caf::t_71e94a71b5eeac 97-99,1056-1059,1434-1435
+tests/unit/minimap-model.test.mjs
+  s_067837f4d75caf::t_653662a5446306 101-115,119-133,135-137,139-140,142-149,161-164
+  s_067837f4d75caf::t_71e94a71b5eeac 116-118,150-160
+tests/e2e/hover-minimap.spec.ts
+  s_067837f4d75caf::t_d020c4f65f4850 505,559-567,569,573-576,578,585,590-604
+  s_067837f4d75caf::t_17190bc5b826a4 568
+docs/design/2026-12-10-hover-document-minimap.md
+  s_067837f4d75caf::t_d020c4f65f4850 21
+src/editor/minimapModel.ts
+  s_067837f4d75caf::t_71e94a71b5eeac 35-37,860-862,880-882,905-907,924-928
+  s_ee9b4498a3f0f2::t_7e41f3e549a864 929
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b2481d10196737de2b280f564dc0a065477a3fc9",
+  "prompts": {},
+  "sessions": {
+    "s_067837f4d75caf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fe0-457c-7a10-ae6d-9103a4a81c77",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    },
+    "s_ee9b4498a3f0f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fe1-17dc-7563-9036-1eae8fd19f1e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_17190bc5b826a4": 1,
+    "t_3fa19f93d401db": 1,
+    "t_5cc0d191c603b6": 1,
+    "t_653662a5446306": 1,
+    "t_71e94a71b5eeac": 1,
+    "t_d020c4f65f4850": 1,
+    "t_df30aca5dc235b": 1
+  }
+}
