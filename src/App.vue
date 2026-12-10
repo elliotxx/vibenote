@@ -246,6 +246,7 @@ async function uninstallAgentCli() {
       <EditorPane
         v-if="store.currentPath"
         :key="store.currentPath"
+        :modal-open="showSettings || showShortcuts"
         @toggle-settings="toggleSettings"
         @toggle-shortcuts="toggleShortcuts"
       />
@@ -322,6 +323,18 @@ async function uninstallAgentCli() {
                 v-model="store.settings.priorityLineEmphasis"
                 type="checkbox"
                 @change="store.saveSettings"
+              />
+              <span class="settings-switch" aria-hidden="true"></span>
+            </label>
+            <label class="settings-toggle-row">
+              <span class="settings-toggle-copy">
+                <span class="settings-toggle-title">悬停文档地图</span>
+                <span class="settings-toggle-description">鼠标靠近编辑区右缘时显示文档地图</span>
+              </span>
+              <input
+                v-model="store.settings.hoverMinimap"
+                type="checkbox"
+                @change="store.saveLocalSettings"
               />
               <span class="settings-switch" aria-hidden="true"></span>
             </label>

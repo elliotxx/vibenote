@@ -15,7 +15,7 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   AlignLeft,
   ArrowDownToLine,
@@ -31,6 +31,7 @@ import {
   FilePlus2,
   Keyboard,
   ListTodo,
+  Map as MapIcon,
   Pencil,
   Replace,
   ReplaceAll,
@@ -97,8 +98,10 @@ import {
 } from '../editor/search'
 import { selectionMatchHighlighter } from '../editor/selectionMatches'
 import { useWorkspaceStore } from '../stores/workspace'
+import HoverMinimap from './HoverMinimap.vue'
 
 const store = useWorkspaceStore()
+const props = defineProps<{ modalOpen?: boolean }>()
 const emit = defineEmits<{
   (event: 'toggle-settings'): void
   (event: 'toggle-shortcuts'): void
@@ -244,6 +247,34 @@ type AiDiffLine = { key: string; segments: AiDiffSegment[]; changed: boolean }
 type AiSuggestionDiff = { sourceLines: AiDiffLine[]; targetLines: AiDiffLine[]; changed: boolean }
 type AiDiffToken = { text: string; changed: boolean }
 let view: EditorView | null = null
+const editorViewRef = shallowRef<EditorView | null>(null)
+const minimapRef = ref<{ toggleFromStatusButton: () => void } | null>(null)
+const minimapStatusButton = ref<HTMLButtonElement | null>(null)
+const minimapPinned = ref(false)
+const minimapState = ref({ visible: false, dragging: false, scrollingByMinimap: false })
+const minimapDocTick = ref(0)
+const minimapReloadEpoch = ref(0)
+const minimapActive = computed(() => store.settings.hoverMinimap && (minimapState.value.visible || minimapState.value.dragging))
+const minimapScrolling = computed(() => store.settings.hoverMinimap && minimapState.value.scrollingByMinimap)
+
+function onMinimapActiveChange(state: { visible: boolean; dragging: boolean; scrollingByMinimap: boolean }) {
+  minimapState.value = state
+  if (state.visible || state.dragging) {
+    if (!blockAiMenuOpen.value) setBlockToolbarPointerActive(false)
+    hideScrollJump()
+  }
+}
+
+function toggleMinimapFromStatus() {
+  minimapRef.value?.toggleFromStatusButton()
+}
+
+watch(() => store.settings.hoverMinimap, enabled => {
+  if (!enabled) {
+    minimapPinned.value = false
+    minimapState.value = { visible: false, dragging: false, scrollingByMinimap: false }
+  }
+})
 const indentationCompartment = new Compartment()
 const priorityLineEmphasisCompartment = new Compartment()
 let note: LoadedNote | null = null
@@ -387,6 +418,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pagehide', flushSaveSync)
   view?.destroy()
   view = null
+  editorViewRef.value = null
 })
 
 function setAiStatus(message: string, autoClear = false) {
@@ -872,6 +904,7 @@ async function onExternalBufferChanged(event: Event) {
     })
     note = refreshed
     restorePersistedBlockFolds(view)
+    if (store.settings.hoverMinimap) minimapReloadEpoch.value += 1
     setAiStatus('已加载外部更新', true)
   } catch (error) {
     setAiStatus(`外部更新加载失败：${error instanceof Error ? error.message : '无法读取文件'}`)
@@ -1138,11 +1171,18 @@ function mountEditor() {
         if (update.selectionSet && searchVisible.value && searchScope.value === 'block') {
           scheduleSearchRefresh()
         }
+        if (
+          store.settings.hoverMinimap
+          && (update.docChanged || update.selectionSet || update.viewportChanged || update.geometryChanged || previewChanged || foldChanged)
+        ) {
+          minimapDocTick.value += 1
+        }
       }),
     ],
   })
 
   view = new EditorView({ state, parent: editorMount.value })
+  editorViewRef.value = view
   editorScrollElement = view.scrollDOM
   lastEditorScrollTop = editorScrollElement.scrollTop
   lastEditorScrollTime = performance.now()
@@ -2250,6 +2290,7 @@ function updateBlockToolbar(editor: EditorView | null) {
     !editor
     || !editorHost.value
     || !shouldReveal
+    || (minimapActive.value && !blockAiMenuOpen.value)
     || (!editor.hasFocus && !blockToolbarPointerActive.value && !blockAiMenuOpen.value && !toolbarFocused)
   ) {
     blockToolbar.value = { ...blockToolbar.value, visible: false }
@@ -2299,6 +2340,10 @@ function onEditorInteraction(event: Event) {
 
 function onEditorHostMouseMove(event: MouseEvent) {
   if (event.buttons !== 0) return
+  if (minimapActive.value && !blockAiMenuOpen.value) {
+    setBlockToolbarPointerActive(false)
+    return
+  }
   // Keep the target while moving up to actions that float over the previous block.
   if (!blockToolbar.value.visible || !isBlockToolbarRevealArea(event.clientX, event.clientY)) {
     activatePresentedBlockAtY(event.clientY)
@@ -2405,6 +2450,11 @@ function updateScrollJump() {
 
   lastEditorScrollTop = scrollTop
   lastEditorScrollTime = now
+
+  if (minimapActive.value || minimapScrolling.value) {
+    hideScrollJump()
+    return
+  }
 
   if (distance < SCROLL_JUMP_MIN_DELTA) return
 
@@ -3843,6 +3893,24 @@ function onGotoLine(event: CustomEvent<SearchResult>) {
           <span class="ai-suggestion-resize-handle" title="调整建议窗口大小" @pointerdown.stop="startAiPopoverResize($event, suggestion.id)" />
         </template>
       </aside>
+      <HoverMinimap
+        v-if="store.settings.hoverMinimap"
+        ref="minimapRef"
+        v-model:pinned="minimapPinned"
+        :view="editorViewRef"
+        :host-element="editorHost"
+        :theme="store.settings.theme"
+        :font-size="store.settings.fontSize"
+        :priority-line-emphasis="store.settings.priorityLineEmphasis"
+        :modal-open="Boolean(props.modalOpen)"
+        :search-visible="searchVisible"
+        :block-ai-menu-open="blockAiMenuOpen"
+        :ai-popover-interacting="Boolean(aiPopoverInteraction)"
+        :reload-epoch="minimapReloadEpoch"
+        :doc-update-tick="minimapDocTick"
+        :status-trigger="minimapStatusButton"
+        @active-change="onMinimapActiveChange"
+      />
     </div>
 
     <footer class="statusbar" :class="{ 'has-feedback': statusMessage || currentRecovery }">
@@ -4005,6 +4073,21 @@ function onGotoLine(event: CustomEvent<SearchResult>) {
       </div>
 
       <div class="statusbar-actions">
+        <button
+          v-if="store.settings.hoverMinimap"
+          ref="minimapStatusButton"
+          type="button"
+          class="status-icon-button"
+          :class="{ active: minimapActive }"
+          title="文档地图"
+          aria-label="切换文档地图"
+          aria-haspopup="true"
+          :aria-expanded="minimapActive"
+          :aria-pressed="minimapPinned"
+          @click="toggleMinimapFromStatus"
+        >
+          <MapIcon :size="15" />
+        </button>
         <button class="status-icon-button danger" title="删除当前块（Cmd/Ctrl+Shift+D）" aria-label="删除当前块" @click="removeBlock">
           <Trash2 :size="15" />
         </button>
