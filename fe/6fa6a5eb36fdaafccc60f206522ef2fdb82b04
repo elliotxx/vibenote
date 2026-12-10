@@ -1,0 +1,24 @@
+tests/e2e/git-backup-settings.spec.ts
+  s_5cbcc54b9eaab5::t_8d5e89981fb9d1 74
+tests/e2e/ai-settings.spec.ts
+  s_5cbcc54b9eaab5::t_8d5e89981fb9d1 682-683,685,689-690
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe6fa6a5eb36fdaafccc60f206522ef2fdb82b04",
+  "prompts": {},
+  "sessions": {
+    "s_5cbcc54b9eaab5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2602f-c0b3-7e51-9bc1-1e15acb2a374",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8d5e89981fb9d1": 1
+  }
+}
