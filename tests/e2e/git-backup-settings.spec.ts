@@ -71,7 +71,7 @@ test.describe('Git backup settings', () => {
     expect(box).not.toBeNull()
     expect(box!.x).toBeGreaterThanOrEqual(0)
     expect(box!.x + box!.width).toBeLessThanOrEqual(420)
-    await expect(page.getByRole('button', { name: '选择 Git 仓库' })).toBeVisible()
+    await expect(panel.getByRole('button', { name: '更换…', exact: true })).toBeVisible()
     await expect(page.getByText('已创建本地快照提交')).toBeVisible()
   })
 

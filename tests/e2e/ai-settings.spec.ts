@@ -679,14 +679,15 @@ test.describe('AI settings', () => {
 
     await page.getByText('rough sentence').click()
     await clickBlockToolbarAction(page, 'AI 优化选区或此块表述')
-    await expect(page.getByLabel('AI 表述优化建议')).toBeVisible()
+    const popover = page.getByLabel('AI 表述优化建议')
+    await expect(popover).toBeVisible()
 
-    await page.getByRole('button', { name: '复制' }).click()
+    await popover.getByRole('button', { name: '复制', exact: true }).click()
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('polished sentence\nkeeps line breaks')
     await expect(page.getByText('rough sentence')).toHaveCount(2)
 
-    await page.getByRole('button', { name: '插入新块' }).click()
-    await expect(page.getByLabel('AI 表述优化建议')).toHaveCount(0)
+    await popover.getByRole('button', { name: '插入新块', exact: true }).click()
+    await expect(popover).toHaveCount(0)
     await expect(page.getByText('rough sentence')).toBeVisible()
     await expect(page.getByText('polished sentence')).toBeVisible()
     await expect(page.getByText('keeps line breaks')).toBeVisible()
