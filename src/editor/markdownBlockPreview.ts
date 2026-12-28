@@ -1,4 +1,4 @@
-import MarkdownIt from "markdown-it";
+import type MarkdownIt from "markdown-it";
 import multimdTable from "markdown-it-multimd-table";
 import {
   EditorSelection,
@@ -19,6 +19,15 @@ import {
   setMarkdownBlockPreview,
 } from "./blocks";
 import { imagePreviewSource } from "./imagePreview";
+import {
+  bindImageFrame,
+  imageExpanded,
+  imageExpansionEffect,
+  imageMarkdown as markdown,
+  imagePresentation,
+  updateImageFrame,
+  type ImageOccurrence,
+} from "./imagePresentation";
 
 const taskPattern = /^(\s*[-*+]\s+)\[([ xX])]\s+/gm;
 
@@ -89,15 +98,6 @@ function taskListPlugin(markdown: InstanceType<typeof MarkdownIt>) {
   );
 }
 
-const markdown = new MarkdownIt({ html: false, linkify: false });
-const normalizeLink = markdown.normalizeLink.bind(markdown);
-const validateLink = markdown.validateLink.bind(markdown);
-// Local image paths are stored as filesystem text. Convert them before the
-// parser encodes URLs so spaces, Unicode, and literal percent signs survive.
-markdown.normalizeLink = (url) =>
-  url.startsWith("/") ? imagePreviewSource(url) : normalizeLink(url);
-markdown.validateLink = (url) =>
-  url.startsWith("file://") || validateLink(url);
 // markdown-it 14+ removed this legacy alias while multimd-table still calls it.
 (
   markdown.utils as typeof markdown.utils & { assign: typeof Object.assign }
@@ -110,6 +110,7 @@ class MarkdownBlockPreviewWidget extends WidgetType {
   private readonly tone: "even" | "odd";
   private readonly isStart: boolean;
   private readonly visualOffset: number;
+  private readonly images: readonly (ImageOccurrence & { expanded: boolean })[];
 
   constructor(
     anchor: number,
@@ -117,6 +118,7 @@ class MarkdownBlockPreviewWidget extends WidgetType {
     tone: "even" | "odd",
     isStart: boolean,
     visualOffset: number,
+    images: readonly (ImageOccurrence & { expanded: boolean })[],
   ) {
     super();
     this.anchor = anchor;
@@ -124,9 +126,10 @@ class MarkdownBlockPreviewWidget extends WidgetType {
     this.tone = tone;
     this.isStart = isStart;
     this.visualOffset = visualOffset;
+    this.images = images;
   }
 
-  eq(other: MarkdownBlockPreviewWidget) {
+  private sameBlock(other: MarkdownBlockPreviewWidget) {
     return (
       this.anchor === other.anchor &&
       this.source === other.source &&
@@ -134,6 +137,20 @@ class MarkdownBlockPreviewWidget extends WidgetType {
       this.isStart === other.isStart &&
       this.visualOffset === other.visualOffset
     );
+  }
+
+  eq(other: MarkdownBlockPreviewWidget) {
+    return this.sameBlock(other) && this.images.length === other.images.length
+      && this.images.every((image, index) => image.expanded === other.images[index].expanded);
+  }
+
+  updateDOM(container: HTMLElement, view: EditorView, previous: MarkdownBlockPreviewWidget) {
+    if (!this.sameBlock(previous)) return false;
+    container.querySelectorAll<HTMLElement>(".image-frame").forEach((frame, index) => {
+      const image = this.images[index];
+      if (image) updateImageFrame(frame, view, image.src, image.expanded);
+    });
+    return true;
   }
 
   toDOM(view: EditorView) {
@@ -151,7 +168,7 @@ class MarkdownBlockPreviewWidget extends WidgetType {
     }
     try {
       container.innerHTML = markdown.render(this.source);
-      this.prepareImages(container);
+      this.prepareImages(container, view);
       this.bindTasks(container, view);
       this.bindLinks(container);
     } catch (error) {
@@ -170,11 +187,44 @@ class MarkdownBlockPreviewWidget extends WidgetType {
     return container;
   }
 
-  private prepareImages(container: HTMLElement) {
+  private prepareImages(container: HTMLElement, view: EditorView) {
+    let index = 0;
     for (const image of container.querySelectorAll<HTMLImageElement>("img")) {
       const source = imagePreviewSource(image.getAttribute("src") || "");
-      if (source) image.src = source;
-      else image.removeAttribute("src");
+      if (!source) {
+        image.removeAttribute("src");
+        continue;
+      }
+      const occurrence = this.images[index++];
+      if (!occurrence) {
+        image.src = source;
+        continue;
+      }
+      const frame = document.createElement("span");
+      frame.className = "image-frame";
+      frame.tabIndex = 0;
+      frame.role = "button";
+      frame.setAttribute("aria-label", image.alt || "图片");
+      frame.title = "切换图片尺寸。双击或按 F2 编辑 Markdown";
+      image.before(frame);
+      frame.appendChild(image);
+      bindImageFrame(frame, image, view, occurrence.src, occurrence.expanded);
+      const toggle = () => view.dispatch({ effects: imageExpansionEffect(view, occurrence) });
+      let clickTimer: ReturnType<typeof setTimeout> | undefined;
+      frame.addEventListener("click", event => {
+        event.preventDefault();
+        event.stopPropagation();
+        clearTimeout(clickTimer);
+        if (event.detail <= 1) clickTimer = setTimeout(() => { if (frame.isConnected) toggle(); }, 280);
+      });
+      frame.addEventListener("dblclick", () => clearTimeout(clickTimer));
+      frame.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " " && event.key !== "F2") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "F2") exitMarkdownPreview(view, this.anchor);
+        else toggle();
+      });
     }
   }
 
@@ -258,6 +308,7 @@ export const markdownBlockPreview = StateField.define<DecorationSet>({
   update(decorations, transaction) {
     if (
       transaction.docChanged ||
+      transaction.startState.field(imagePresentation) !== transaction.state.field(imagePresentation) ||
       transaction.startState.field(markdownBlockPreviewField) !==
         transaction.state.field(markdownBlockPreviewField)
     ) {
@@ -289,6 +340,8 @@ function buildPreviewDecorations(state: EditorState) {
       index % 2 === 0 ? "even" : "odd",
       index > 0,
       preview.visualOffset,
+      (state.field(imagePresentation).previewByBlock.get(block.content.from) || [])
+        .map(image => ({ ...image, expanded: imageExpanded(state, image) })),
     );
     if (block.content.from === block.content.to) {
       decorations.push(

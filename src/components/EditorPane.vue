@@ -30,6 +30,8 @@ import {
   Eye,
   FilePlus2,
   Keyboard,
+  Maximize2,
+  Minimize2,
   ListTodo,
   Map as MapIcon,
   Pencil,
@@ -85,7 +87,7 @@ import {
   toggleBlockFold,
 } from '../editor/blockFold'
 import { activeImageLineField, richDecorations, setActiveImageLine } from '../editor/richDecorations'
-import { isPreviewableImageUrl } from '../editor/imagePreview'
+import { imagePresentation, setAllImageExpansion } from '../editor/imagePresentation'
 import { markdownBlockPreview } from '../editor/markdownBlockPreview'
 import { markdownStrongPreview } from '../editor/markdownStrongPreview'
 import { readCursorAnchor, validateCursorAnchor, writeCursorAnchor } from '../editor/cursorSession'
@@ -108,6 +110,9 @@ const emit = defineEmits<{
 }>()
 const editorHost = ref<HTMLElement | null>(null)
 const editorMount = ref<HTMLElement | null>(null)
+const imageCount = ref(0)
+const allImagesExpanded = ref(false)
+const imageToggleLabel = computed(() => allImagesExpanded.value ? '全部缩略图' : '全部展开')
 const languageSelect = ref<HTMLSelectElement | null>(null)
 const currentBlock = ref<ScratchBlock | null>(null)
 const currentMarkdownMode = ref<MarkdownBlockMode>('live')
@@ -292,6 +297,7 @@ let lastEditorScrollTime = 0
 let unsubscribeEditorCommand: (() => void) | null = null
 let unsubscribeQuitFlush: (() => void) | null = null
 let editorBufferPath: string | null = null
+const pendingImagePastes = new Set<{ selection: EditorSelection; target: EditorSelection }>()
 const EDITOR_FONT_MIN = 11
 const EDITOR_FONT_MAX = 48
 const EDITOR_FONT_DEFAULT = 13
@@ -392,6 +398,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  pendingImagePastes.clear()
   flushSaveSync()
   if (aiStatusTimer) window.clearTimeout(aiStatusTimer)
   if (aiElapsedTimer !== null) {
@@ -898,6 +905,7 @@ async function onExternalBufferChanged(event: Event) {
     await store.openBuffer(editorBufferPath)
     const refreshed = loadNote(store.currentContent)
     applyingExternalReload = true
+    pendingImagePastes.clear()
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: refreshed.content },
       annotations: internalBlockEdit.of(true),
@@ -910,6 +918,53 @@ async function onExternalBufferChanged(event: Event) {
     setAiStatus(`外部更新加载失败：${error instanceof Error ? error.message : '无法读取文件'}`)
   } finally {
     applyingExternalReload = false
+  }
+}
+
+function syncImageExpansion(editor: EditorView) {
+  const { images } = editor.state.field(imagePresentation)
+  imageCount.value = images.size
+  allImagesExpanded.value = images.size > 0 && Array.from(images.values()).every(image => image.expanded)
+}
+
+function toggleAllImages() {
+  view?.dispatch({ effects: setAllImageExpansion.of(!allImagesExpanded.value) })
+}
+
+async function pasteImage(editor: EditorView, file: File) {
+  const documentPath = store.currentPath
+  const storageMode = store.settings.imageStorage
+  const scrollTop = editor.scrollDOM.scrollTop
+  const selection = editor.state.selection
+  const active = activeImageLineRange(editor)
+  const target = active
+    ? EditorSelection.create([EditorSelection.range(active.from, active.to)])
+    : selection
+  const pending = { selection, target }
+  const isCurrent = () => pendingImagePastes.has(pending) && view === editor && store.currentPath === documentPath
+  pendingImagePastes.add(pending)
+  try {
+    const data = await file.arrayBuffer()
+    if (!isCurrent()) return
+    const imagePath = await window.vibenote.image.save({ mime: file.type, data, documentPath, storageMode })
+    if (!isCurrent()) return
+    const markdown = `![image](<${imagePath}>)`
+    const changes = editor.state.changes(pending.target.ranges.map(({ from, to }) => ({ from, to, insert: markdown })))
+    const followCaret = editor.state.selection.eq(pending.selection)
+    editor.dispatch({
+      changes,
+      ...(followCaret ? {
+        selection: EditorSelection.cursor(changes.mapPos(pending.target.main.to, 1)),
+        effects: setActiveImageLine.of(null),
+        scrollIntoView: editor.hasFocus && editor.scrollDOM.scrollTop === scrollTop,
+      } : {}),
+      annotations: internalBlockEdit.of(true),
+      userEvent: 'input.paste',
+    })
+  } catch {
+    if (isCurrent()) setAiStatus('图片粘贴失败', true)
+  } finally {
+    pendingImagePastes.delete(pending)
   }
 }
 
@@ -1078,6 +1133,7 @@ function mountEditor() {
         return { class: lastIndex % 2 === 0 ? 'last-block-even' : 'last-block-odd' }
       }),
       activeImageLineField,
+      imagePresentation,
       richDecorations,
       markdownStrongPreview,
       markdownBlockPreview,
@@ -1120,27 +1176,7 @@ function mountEditor() {
           }
           event.preventDefault()
           const file = image.getAsFile()
-          if (!file) return true
-          file.arrayBuffer().then(async data => {
-            const imagePath = await window.vibenote.image.save({
-              mime: file.type,
-              data,
-              documentPath: store.currentPath,
-              storageMode: store.settings.imageStorage,
-            })
-            const markdown = `![image](<${imagePath}>)`
-            const target = activeImageLineRange(view)
-            view.dispatch({
-              changes: target
-                ? { from: target.from, to: target.to, insert: markdown }
-                : view.state.replaceSelection(markdown).changes,
-              selection: EditorSelection.cursor((target?.from ?? view.state.selection.main.from) + markdown.length),
-              effects: setActiveImageLine.of(null),
-              annotations: internalBlockEdit.of(true),
-              userEvent: 'input.paste',
-            })
-            scheduleSave()
-          })
+          if (file) void pasteImage(view, file)
           return true
         },
       }),
@@ -1153,11 +1189,27 @@ function mountEditor() {
         )
         if (update.docChanged || foldChanged) syncFoldMetadata(update.view)
         if (update.docChanged) {
+          for (const pending of pendingImagePastes) {
+            let targetRemoved = false
+            update.changes.iterChangedRanges((from, to) => {
+              if (from === to) return
+              targetRemoved ||= pending.target.ranges.some(range => range.empty
+                ? from < range.from && to > range.to
+                : from <= range.from && to >= range.to)
+            })
+            if (targetRemoved) {
+              pendingImagePastes.delete(pending)
+              continue
+            }
+            pending.selection = pending.selection.map(update.changes)
+            pending.target = pending.target.map(update.changes)
+          }
           mapAiSuggestionRanges(update)
           if (!applyingExternalReload) scheduleSave()
           scheduleSearchRefresh()
         }
         if (foldChanged && !applyingExternalReload) scheduleSave()
+        if (update.startState.field(imagePresentation) !== update.state.field(imagePresentation)) syncImageExpansion(update.view)
         if (update.docChanged || update.selectionSet || update.focusChanged || update.viewportChanged || previewChanged || foldChanged) {
           clearImageEditWhenSelectionLeaves(update.view)
           updateImageFocusClass(update.view)
@@ -1190,6 +1242,7 @@ function mountEditor() {
   applyEditorViewSettings(view)
   restoreCursorOrMoveToEditableContent(view)
   restorePersistedBlockFolds(view)
+  syncImageExpansion(view)
   updateImageFocusClass(view)
   updateStatus(view)
   scheduleBlockToolbarUpdate(view)
@@ -2050,17 +2103,8 @@ function visibleContentLines(editor: EditorView) {
 
 function imageLinesInBlock(editor: EditorView, block: ScratchBlock) {
   if (isMarkdownSource(editor.state, block)) return []
-  const content = editor.state.doc.sliceString(block.content.from, block.content.to)
-  const imagePattern = /!\[[^\]]*]\((<([^>]+)>|([^)]+))\)/g
-  const lines: Array<{ from: number, to: number, edit: boolean, cursor?: 'left' | 'right' }> = []
-  for (const match of content.matchAll(imagePattern)) {
-    const imageUrl = (match[2] || match[3] || '').trim()
-    if (!isPreviewableImageUrl(imageUrl)) continue
-    const from = block.content.from + match.index!
-    const to = from + match[0].length
-    lines.push({ from, to, edit: false })
-  }
-  return lines
+  const images = editor.state.field(imagePresentation).liveByBlock.get(block.content.from) || []
+  return images.map(({ from, to }) => ({ from, to, edit: false }))
 }
 
 function adjacentVisibleLinePosition(editor: EditorView, activeImageLine: { from: number, to: number }, direction: 'left' | 'right') {
@@ -3535,6 +3579,18 @@ function onGotoLine(event: CustomEvent<SearchResult>) {
       @mouseleave="onEditorHostMouseLeave"
     >
       <div ref="editorMount" class="editor-mount" />
+      <button
+        v-if="imageCount && !searchVisible"
+        type="button"
+        class="image-size-button"
+        :aria-label="imageToggleLabel"
+        :title="imageToggleLabel"
+        @mousedown.prevent
+        @click="toggleAllImages"
+      >
+        <Minimize2 v-if="allImagesExpanded" :size="16" aria-hidden="true" />
+        <Maximize2 v-else :size="16" aria-hidden="true" />
+      </button>
       <Transition name="editor-search">
         <aside
           v-if="searchVisible"

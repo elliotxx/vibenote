@@ -11,7 +11,14 @@ import {
   markdownSourceField,
   type ScratchBlock,
 } from './blocks'
-import { imagePreviewSource } from './imagePreview'
+import {
+  bindImageFrame,
+  imageExpanded,
+  imageExpansionEffect,
+  imagePresentation,
+  updateImageFrame,
+  type ImageOccurrence,
+} from './imagePresentation'
 
 export type ActiveImageLine = {
   from: number
@@ -54,62 +61,98 @@ export const activeImageLineField = StateField.define<ActiveImageLine | null>({
 })
 
 class ImageWidget extends WidgetType {
-  private readonly src: string
-  private readonly from: number
-  private readonly to: number
+  readonly image: ImageOccurrence
   private readonly cursor: 'left' | 'right' | null
+  private readonly expanded: boolean
 
-  constructor(src: string, from: number, to: number, cursor: 'left' | 'right' | null) {
+  constructor(image: ImageOccurrence, cursor: 'left' | 'right' | null, expanded: boolean) {
     super()
-    this.src = src
-    this.from = from
-    this.to = to
+    this.image = image
     this.cursor = cursor
+    this.expanded = expanded
+  }
+
+  private sameImage(other: ImageWidget) {
+    return this.image.src === other.image.src && this.image.alt === other.image.alt
+      && this.image.from === other.image.from && this.image.to === other.image.to
   }
 
   eq(other: ImageWidget) {
-    return this.src === other.src && this.from === other.from && this.to === other.to && this.cursor === other.cursor
+    return this.sameImage(other) && this.cursor === other.cursor && this.expanded === other.expanded
+  }
+
+  updateDOM(wrap: HTMLElement, view: EditorView, previous: ImageWidget) {
+    if (!this.sameImage(previous)) return false
+    this.updateFrame(wrap, view)
+    return true
+  }
+
+  private updateFrame(wrap: HTMLElement, view: EditorView) {
+    for (const side of ['left', 'right']) {
+      wrap.classList.toggle(`image-widget-cursor-${side}`, this.cursor === side)
+    }
+    updateImageFrame(wrap, view, this.image.src, this.expanded)
   }
 
   toDOM(view: EditorView) {
     const wrap = document.createElement('span')
-    wrap.className = 'image-widget'
-    if (this.cursor) {
-      wrap.classList.add(`image-widget-cursor-${this.cursor}`)
-    }
+    wrap.className = 'image-widget image-frame'
     wrap.tabIndex = 0
     wrap.role = 'button'
-    wrap.title = 'Click to focus image line, double-click to edit Markdown'
-    wrap.addEventListener('mousedown', event => {
-      event.preventDefault()
-      event.stopPropagation()
-    })
-    wrap.addEventListener('click', event => {
-      event.preventDefault()
-      event.stopPropagation()
-      const line = view.state.doc.lineAt(this.from)
+    wrap.setAttribute('aria-label', this.image.alt || '图片')
+    wrap.title = '切换图片尺寸。双击或按 F2 编辑 Markdown'
+    const toggle = () => {
+      const line = view.state.doc.lineAt(this.image.from)
       view.dispatch({
         selection: EditorSelection.cursor(line.from),
-        effects: setActiveImageLine.of({ from: line.from, to: line.to, edit: false }),
-        scrollIntoView: true,
+        effects: [
+          setActiveImageLine.of({ from: line.from, to: line.to, edit: false }),
+          imageExpansionEffect(view, this.image),
+        ],
       })
       view.focus()
-    })
-    wrap.addEventListener('dblclick', event => {
-      event.preventDefault()
-      event.stopPropagation()
-      const line = view.state.doc.lineAt(this.from)
+    }
+    const edit = () => {
+      const line = view.state.doc.lineAt(this.image.from)
       view.dispatch({
-        selection: EditorSelection.cursor(this.from),
+        selection: EditorSelection.cursor(this.image.from),
         effects: setActiveImageLine.of({ from: line.from, to: line.to, edit: true }),
         scrollIntoView: true,
       })
       view.focus()
+    }
+    wrap.addEventListener('mousedown', event => {
+      event.preventDefault()
+      event.stopPropagation()
+    })
+    let clickTimer: ReturnType<typeof setTimeout> | undefined
+    wrap.addEventListener('click', event => {
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      clearTimeout(clickTimer)
+      if (event.detail > 1) return
+      // Keep the hit target in place until a potential double-click has been resolved.
+      clickTimer = setTimeout(() => { if (wrap.isConnected) toggle() }, 280)
+    })
+    wrap.addEventListener('dblclick', event => {
+      event.preventDefault()
+      event.stopPropagation()
+      clearTimeout(clickTimer)
+      edit()
+    })
+    wrap.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'F2') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.key === 'F2') edit()
+      else toggle()
     })
     const image = document.createElement('img')
-    image.src = this.src
-    image.alt = 'Pasted image'
+    image.alt = this.image.alt || '图片'
     wrap.appendChild(image)
+    this.updateFrame(wrap, view)
+    bindImageFrame(wrap, image, view, this.image.src, this.expanded)
     return wrap
   }
 }
@@ -196,6 +239,7 @@ export const richDecorations = ViewPlugin.fromClass(
 
 function presentationStateChanged(update: any) {
   return update.startState.field(blockField) !== update.state.field(blockField) ||
+    update.startState.field(imagePresentation) !== update.state.field(imagePresentation) ||
     update.startState.field(foldedBlockField) !== update.state.field(foldedBlockField) ||
     update.startState.field(markdownBlockPreviewField) !== update.state.field(markdownBlockPreviewField) ||
     update.startState.field(markdownSourceField) !== update.state.field(markdownSourceField)
@@ -368,16 +412,11 @@ function addTaskCheckboxes(decorations: any[], state: any, block: ScratchBlock) 
 }
 
 function addImageWidgets(decorations: any[], state: any, block: ScratchBlock) {
-  const content = state.doc.sliceString(block.content.from, block.content.to)
-  const imagePattern = /!\[[^\]]*]\((<([^>]+)>|([^)]+))\)/g
-  for (const match of content.matchAll(imagePattern)) {
-    const imageUrl = (match[2] || match[3] || '').trim()
-    const src = imagePreviewSource(imageUrl)
-    if (!src) continue
-    const from = block.content.from + match.index!
-    const to = from + match[0].length
+  for (const image of (state.field(imagePresentation).liveByBlock.get(block.content.from) || []) as ImageOccurrence[]) {
+    const { from, to } = image
     if (activeImageIsBeingEdited(state, from, to)) continue
-    decorations.push(Decoration.replace({ widget: new ImageWidget(src, from, to, activeImageCursor(state, from, to)) }).range(from, to))
+    const widget = new ImageWidget(image, activeImageCursor(state, from, to), imageExpanded(state, image))
+    decorations.push(Decoration.replace({ widget }).range(from, to))
   }
 }
 

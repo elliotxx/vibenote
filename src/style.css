@@ -1101,7 +1101,7 @@ select:focus {
   text-underline-offset: 2px;
 }
 
-.markdown-preview img {
+.markdown-preview img:not(.image-frame > img) {
   display: block;
   max-width: min(100%, 520px);
   max-height: 340px;
@@ -1110,7 +1110,7 @@ select:focus {
   border-radius: 6px;
 }
 
-.markdown-preview p:has(> img:only-child) {
+.markdown-preview p:has(> :is(img, .image-frame):only-child) {
   margin: 0.35em 0;
 }
 
@@ -1157,12 +1157,24 @@ select:focus {
   color: var(--danger);
 }
 
-.image-widget {
+.image-frame {
   display: inline-block;
   position: relative;
-  max-width: 520px;
+  width: min(100%, var(--image-display-width, 144px));
+  aspect-ratio: var(--image-display-ratio, 3 / 2);
   margin: 6px 0;
   vertical-align: top;
+  cursor: zoom-in;
+}
+
+.image-frame.image-expanded {
+  cursor: zoom-out;
+}
+
+.image-frame:focus-visible,
+.image-size-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .image-widget-cursor-left::before,
@@ -1194,12 +1206,35 @@ select:focus {
   }
 }
 
-.image-widget img {
+.image-frame > img {
   display: block;
-  max-width: 100%;
-  max-height: 340px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   border: 1px solid var(--line);
   border-radius: 6px;
+  background: var(--surface-control);
+}
+
+.image-size-button {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 9;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink-soft);
+  background: var(--surface-control);
+  cursor: pointer;
+}
+
+.image-size-button:hover {
+  color: var(--accent);
 }
 
 .math-result {

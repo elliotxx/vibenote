@@ -1313,6 +1313,12 @@ function createWindow() {
     mainWindow?.webContents.setZoomFactor(1)
   })
 
+  const window = mainWindow
+  window.webContents.on('context-menu', (_event, params) => {
+    if (params.mediaType !== 'image' || !params.hasImageContents) return
+    showImageContextMenu(window, params.x, params.y, params.isEditable ? params.editFlags : null)
+  })
+
   mainWindow.webContents.on('before-input-event', (event, input) => {
     const command = editorCommandForInput(input)
     if (!command) return
@@ -1721,6 +1727,26 @@ ipcMain.handle('buffer:consumePendingOpen', () => {
   return buffer
 })
 ipcMain.handle('library:search', (_event, query) => startSearch(query))
+function showImageContextMenu(window, x, y, editFlags = null) {
+  const items = [{ label: '复制图片', click: () => window.webContents.copyImageAt(x, y) }]
+  if (editFlags) {
+    items.push(
+      { type: 'separator' },
+      { role: 'cut', enabled: editFlags.canCut },
+      { role: 'copy', enabled: editFlags.canCopy },
+      { role: 'paste', enabled: editFlags.canPaste },
+    )
+  }
+  const position = editFlags === null ? { x, y } : {}
+  Menu.buildFromTemplate(items).popup({ window, ...position })
+}
+
+ipcMain.on('image:show-context-menu', (event, x, y) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0) return
+  const [width, height] = mainWindow.getContentSize()
+  if (x < width && y < height) showImageContextMenu(mainWindow, x, y)
+})
 ipcMain.handle('image:save', (_event, payload) => library.saveImage(payload))
 ipcMain.handle('image:resolveLegacyUrl', (_event, url) => library.resolveLegacyImageUrl(url))
 ipcMain.handle('shell:openExternal', async (_event, url) => {

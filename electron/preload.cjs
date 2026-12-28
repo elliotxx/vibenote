@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('vibenote', {
     search: query => ipcRenderer.invoke('library:search', query),
   },
   image: {
+    showContextMenu: (x, y) => ipcRenderer.send('image:show-context-menu', x, y),
     save: payload => ipcRenderer.invoke('image:save', payload),
     resolveLegacyUrl: url => ipcRenderer.invoke('image:resolveLegacyUrl', url),
   },
