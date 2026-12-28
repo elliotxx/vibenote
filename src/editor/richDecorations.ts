@@ -15,6 +15,7 @@ import {
   bindImageFrame,
   imageExpanded,
   imageExpansionEffect,
+  toggleFocusedImage,
   imagePresentation,
   updateImageFrame,
   type ImageOccurrence,
@@ -60,6 +61,8 @@ export const activeImageLineField = StateField.define<ActiveImageLine | null>({
   },
 })
 
+const imageClickTimers = new WeakMap<EditorView, Map<number, ReturnType<typeof setTimeout>>>()
+
 class ImageWidget extends WidgetType {
   readonly image: ImageOccurrence
   private readonly cursor: 'left' | 'right' | null
@@ -101,21 +104,27 @@ class ImageWidget extends WidgetType {
     wrap.role = 'button'
     wrap.setAttribute('aria-label', this.image.alt || '图片')
     wrap.title = '切换图片尺寸。双击或按 F2 编辑 Markdown'
-    const toggle = () => {
+    const select = () => {
       const line = view.state.doc.lineAt(this.image.from)
       view.dispatch({
         selection: EditorSelection.cursor(line.from),
-        effects: [
-          setActiveImageLine.of({ from: line.from, to: line.to, edit: false }),
-          imageExpansionEffect(view, this.image),
-        ],
+        effects: setActiveImageLine.of({ from: line.from, to: line.to, edit: false }),
       })
       view.focus()
     }
+    let timers = imageClickTimers.get(view)
+    if (!timers) imageClickTimers.set(view, timers = new Map())
+    const clicks = timers
+    const { from } = this.image
+    const cancelResize = () => {
+      clearTimeout(clicks.get(from))
+      clicks.delete(from)
+    }
     const edit = () => {
-      const line = view.state.doc.lineAt(this.image.from)
+      cancelResize()
+      const line = view.state.doc.lineAt(from)
       view.dispatch({
-        selection: EditorSelection.cursor(this.image.from),
+        selection: EditorSelection.cursor(from),
         effects: setActiveImageLine.of({ from: line.from, to: line.to, edit: true }),
         scrollIntoView: true,
       })
@@ -125,34 +134,48 @@ class ImageWidget extends WidgetType {
       event.preventDefault()
       event.stopPropagation()
     })
-    let clickTimer: ReturnType<typeof setTimeout> | undefined
     wrap.addEventListener('click', event => {
       if (event.button !== 0) return
       event.preventDefault()
       event.stopPropagation()
-      clearTimeout(clickTimer)
-      if (event.detail > 1) return
-      // Keep the hit target in place until a potential double-click has been resolved.
-      clickTimer = setTimeout(() => { if (wrap.isConnected) toggle() }, 280)
+      if (event.detail === 0) {
+        cancelResize()
+        toggleFocusedImage(view, this.image)
+        return
+      }
+      if (event.detail > 1) {
+        edit()
+        return
+      }
+      cancelResize()
+      const doc = view.state.doc
+      select()
+      // Selection is immediate for editing. Only resizing waits for a second click.
+      clicks.set(from, setTimeout(() => {
+        clicks.delete(from)
+        if (view.dom.isConnected && view.state.doc === doc) {
+          view.dispatch({ effects: imageExpansionEffect(view, this.image) })
+        }
+      }, 280))
     })
     wrap.addEventListener('dblclick', event => {
       event.preventDefault()
       event.stopPropagation()
-      clearTimeout(clickTimer)
-      edit()
+      if (wrap.isConnected) edit()
     })
     wrap.addEventListener('keydown', event => {
       if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'F2') return
       event.preventDefault()
       event.stopPropagation()
+      cancelResize()
       if (event.key === 'F2') edit()
-      else toggle()
+      else toggleFocusedImage(view, this.image)
     })
     const image = document.createElement('img')
     image.alt = this.image.alt || '图片'
     wrap.appendChild(image)
     this.updateFrame(wrap, view)
-    bindImageFrame(wrap, image, view, this.image.src, this.expanded)
+    bindImageFrame(wrap, image, view, this.image, this.expanded)
     return wrap
   }
 }

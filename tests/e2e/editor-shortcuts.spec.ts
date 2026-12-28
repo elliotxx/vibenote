@@ -764,6 +764,69 @@ test.describe('editor text selection shortcuts', () => {
     await expect(page.locator('.cm-content')).not.toContainText('![image](</tmp/vibenote-e2e-image.png>)')
   })
 
+  test('keeps keyboard focus on the image through consecutive size toggles', async ({ page }) => {
+    await loadFixture(page, imageFixtureContent())
+    const image = page.getByRole('button', { name: 'image', exact: true })
+    const before = await visibleEditorText(page)
+    await image.focus()
+    await page.keyboard.press('Enter')
+    await expect(image).toHaveAttribute('aria-pressed', 'true')
+    await expect(image).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(image).toHaveAttribute('aria-pressed', 'false')
+    await expect(image).toBeFocused()
+    expect(await visibleEditorText(page)).toBe(before)
+
+    await page.keyboard.press('F2')
+    await expect(page.locator('.cm-content')).toBeFocused()
+    await expect(page.locator('.cm-line').filter({ hasText: '![image]' })).toHaveText('![image](</tmp/vibenote-e2e-image.png>)')
+  })
+
+  test('keeps expansion on the same inline image alongside references to its URL', async ({ page }) => {
+    const src = 'http://127.0.0.1:3344/shared-image.png'
+    const content = [
+      JSON.stringify({ formatVersion: '1.0.0', name: 'Stream' }),
+      '---block:markdown;auto=0;created=2026-07-01T10:38:41.565Z',
+      '# Shared image example',
+      '',
+      '![Shared][photo]',
+      '',
+      `![Shared](<${src}>)`,
+      '',
+      '![Photo][]',
+      '',
+      '![Photo]',
+      '',
+      `![Shared](<${src}>)`,
+      '',
+      `[photo]: <${src}>`,
+    ].join('\n')
+    await loadFixture(page, content)
+    const live = page.locator('.image-widget')
+    await expect(live).toHaveCount(2)
+    await live.first().click()
+    await expect(live.first()).toHaveAttribute('aria-pressed', 'true')
+    await hoverBlockTopRight(page, 'Shared image example')
+    await page.getByRole('button', { name: '预览模式', exact: true }).click()
+    const preview = page.locator('.markdown-preview .image-frame')
+    await expect(preview).toHaveCount(5)
+    await expect.poll(() => preview.evaluateAll(images => images.map(image => image.getAttribute('aria-pressed'))))
+      .toEqual(['false', 'true', 'false', 'false', 'false'])
+
+    const inlineImage = preview.nth(1)
+    await inlineImage.focus()
+    await page.keyboard.press('Space')
+    await expect(inlineImage).toHaveAttribute('aria-pressed', 'false')
+    await expect(inlineImage).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(inlineImage).toHaveAttribute('aria-pressed', 'true')
+    await expect(inlineImage).toBeFocused()
+
+    await page.locator('.markdown-preview').getByRole('heading').dblclick()
+    await expect(live.first()).toHaveAttribute('aria-pressed', 'true')
+    await expect(live.last()).toHaveAttribute('aria-pressed', 'false')
+  })
+
   test('keeps status actions visible at max editor font size', async ({ page }) => {
     await page.setViewportSize({ width: 420, height: 520 })
     await page.addInitScript(() => {

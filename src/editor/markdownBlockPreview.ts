@@ -25,6 +25,7 @@ import {
   imageExpansionEffect,
   imageMarkdown as markdown,
   imagePresentation,
+  toggleFocusedImage,
   updateImageFrame,
   type ImageOccurrence,
 } from "./imagePresentation";
@@ -208,7 +209,7 @@ class MarkdownBlockPreviewWidget extends WidgetType {
       frame.title = "切换图片尺寸。双击或按 F2 编辑 Markdown";
       image.before(frame);
       frame.appendChild(image);
-      bindImageFrame(frame, image, view, occurrence.src, occurrence.expanded);
+      bindImageFrame(frame, image, view, occurrence, occurrence.expanded);
       const toggle = () => view.dispatch({ effects: imageExpansionEffect(view, occurrence) });
       let clickTimer: ReturnType<typeof setTimeout> | undefined;
       frame.addEventListener("click", event => {
@@ -223,7 +224,7 @@ class MarkdownBlockPreviewWidget extends WidgetType {
         event.preventDefault();
         event.stopPropagation();
         if (event.key === "F2") exitMarkdownPreview(view, this.anchor);
-        else toggle();
+        else toggleFocusedImage(view, occurrence);
       });
     }
   }

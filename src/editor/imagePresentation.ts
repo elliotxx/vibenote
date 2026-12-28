@@ -50,8 +50,8 @@ function scanImages(state: EditorState): ImagePresentation {
     if (live.length) liveByBlock.set(anchor, live)
     if (block.language !== 'markdown') continue
 
-    // Preview images can also use reference links. Match live images in source order
-    // and give preview-only images a position within their block.
+    // Only inline tokens can consume a live occurrence. markdown-it sets meta.label
+    // on reference images, including collapsed and shortcut references.
     const preview: ImageOccurrence[] = []
     const matches = new Map<string, ImageOccurrence[]>()
     for (const image of live) {
@@ -65,7 +65,8 @@ function scanImages(state: EditorState): ImagePresentation {
         if (child.type !== 'image') continue
         const src = imagePreviewSource(String(child.attrGet('src') ?? ''))
         if (!src) continue
-        const image = matches.get(src)?.shift() || {
+        const liveImage = child.meta?.label ? undefined : matches.get(src)?.shift()
+        const image = liveImage || {
           from: anchor, to: anchor, slot: preview.length + 1, src, alt: child.content,
         }
         if (!images.has(key(image))) images.set(key(image), { ...image, expanded: false })
@@ -115,12 +116,21 @@ export function imageExpansionEffect(view: EditorView, image: ImageOccurrence) {
   return setImageExpansion.of({ image, expanded: !imageExpanded(view.state, image) })
 }
 
+export function toggleFocusedImage(view: EditorView, image: ImageOccurrence) {
+  view.dispatch({ effects: imageExpansionEffect(view, image) })
+  // CodeMirror can replace a widget when its geometry changes.
+  const frame = view.contentDOM.querySelector<HTMLElement>(`[data-image-occurrence="${key(image)}"]`)
+  frame?.focus({ preventScroll: true })
+}
+
 type Dimensions = { width: number; height: number }
 const dimensionsByEditor = new WeakMap<EditorView, Map<string, Dimensions>>()
 
 export function bindImageFrame(
-  frame: HTMLElement, img: HTMLImageElement, view: EditorView, src: string, expanded: boolean,
+  frame: HTMLElement, img: HTMLImageElement, view: EditorView, image: ImageOccurrence, expanded: boolean,
 ) {
+  const { src } = image
+  frame.dataset.imageOccurrence = key(image)
   let dimensions = dimensionsByEditor.get(view)
   if (!dimensions) dimensionsByEditor.set(view, dimensions = new Map())
   const cache = dimensions
