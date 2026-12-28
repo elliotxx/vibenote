@@ -782,7 +782,7 @@ test.describe('editor text selection shortcuts', () => {
     await expect(page.locator('.cm-line').filter({ hasText: '![image]' })).toHaveText('![image](</tmp/vibenote-e2e-image.png>)')
   })
 
-  test('keeps expansion on the same inline image alongside references to its URL', async ({ page }) => {
+  test('keeps image identity with nested and escaped alt, references and a shared URL', async ({ page }) => {
     const src = 'http://127.0.0.1:3344/shared-image.png'
     const content = [
       JSON.stringify({ formatVersion: '1.0.0', name: 'Stream' }),
@@ -790,6 +790,12 @@ test.describe('editor text selection shortcuts', () => {
       '# Shared image example',
       '',
       '![Shared][photo]',
+      '',
+      `![Nested [label]](<${src}>)`,
+      '',
+      `![Escaped \\[label\\]](<${src}>)`,
+      '',
+      '`![Literal code](<' + src + '>)`',
       '',
       `![Shared](<${src}>)`,
       '',
@@ -803,17 +809,21 @@ test.describe('editor text selection shortcuts', () => {
     ].join('\n')
     await loadFixture(page, content)
     const live = page.locator('.image-widget')
-    await expect(live).toHaveCount(2)
-    await live.first().click()
-    await expect(live.first()).toHaveAttribute('aria-pressed', 'true')
+    await expect(live).toHaveCount(4)
+    await expect(live.nth(0)).toHaveAttribute('aria-label', 'Nested [label]')
+    await expect(live.nth(1)).toHaveAttribute('aria-label', 'Escaped [label]')
+    await live.nth(2).click()
+    await expect(live.nth(2)).toHaveAttribute('aria-pressed', 'true')
+    const identity = await live.nth(2).getAttribute('data-image-occurrence')
     await hoverBlockTopRight(page, 'Shared image example')
     await page.getByRole('button', { name: '预览模式', exact: true }).click()
     const preview = page.locator('.markdown-preview .image-frame')
-    await expect(preview).toHaveCount(5)
+    await expect(preview).toHaveCount(7)
     await expect.poll(() => preview.evaluateAll(images => images.map(image => image.getAttribute('aria-pressed'))))
-      .toEqual(['false', 'true', 'false', 'false', 'false'])
+      .toEqual(['false', 'false', 'false', 'true', 'false', 'false', 'false'])
 
-    const inlineImage = preview.nth(1)
+    const inlineImage = preview.nth(3)
+    await expect(inlineImage).toHaveAttribute('data-image-occurrence', identity!)
     await inlineImage.focus()
     await page.keyboard.press('Space')
     await expect(inlineImage).toHaveAttribute('aria-pressed', 'false')
@@ -823,8 +833,36 @@ test.describe('editor text selection shortcuts', () => {
     await expect(inlineImage).toBeFocused()
 
     await page.locator('.markdown-preview').getByRole('heading').dblclick()
-    await expect(live.first()).toHaveAttribute('aria-pressed', 'true')
+    await expect(live.nth(2)).toHaveAttribute('aria-pressed', 'true')
     await expect(live.last()).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('isolates preview images whose source positions are ambiguous', async ({ page }) => {
+    const src = 'http://127.0.0.1:3344/shared-image.png'
+    const cell = `![Shared](<${src}>)`
+    const content = [
+      JSON.stringify({ formatVersion: '1.0.0', name: 'Stream' }),
+      '---block:markdown;auto=0;created=2026-07-01T10:38:41.565Z',
+      '# Ambiguous image example',
+      '',
+      '| Left | Right |',
+      '| --- | --- |',
+      `| ${cell} | ${cell} |`,
+      '',
+      cell,
+    ].join('\n')
+    await loadFixture(page, content)
+    const live = page.locator('.image-widget')
+    await expect(live).toHaveCount(1)
+    await live.click()
+    await expect(live).toHaveAttribute('aria-pressed', 'true')
+    await hoverBlockTopRight(page, 'Ambiguous image example')
+    await page.getByRole('button', { name: '预览模式', exact: true }).click()
+    const preview = page.locator('.markdown-preview .image-frame')
+    await expect(preview).toHaveCount(3)
+    await expect(preview.nth(0)).toHaveAttribute('aria-pressed', 'false')
+    await expect(preview.nth(1)).toHaveAttribute('aria-pressed', 'false')
+    await expect(preview.nth(2)).toHaveAttribute('aria-pressed', 'true')
   })
 
   test('keeps status actions visible at max editor font size', async ({ page }) => {

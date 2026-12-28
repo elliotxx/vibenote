@@ -10,6 +10,20 @@ const validateLink = imageMarkdown.validateLink.bind(imageMarkdown)
 imageMarkdown.normalizeLink = url => url.startsWith('/') ? imagePreviewSource(url) : normalizeLink(url)
 imageMarkdown.validateLink = url => url.startsWith('file://') || validateLink(url)
 
+// Reuse the built-in rule and record which part of the inline source it consumed.
+const imageRule = new MarkdownIt().inline.ruler
+imageRule.enableOnly('image')
+const [parseImage] = imageRule.getRules('')
+imageMarkdown.inline.ruler.at('image', (state, silent) => {
+  const from = state.pos
+  if (!parseImage(state, silent)) return false
+  if (!silent) {
+    const token = state.tokens.at(-1)!
+    token.meta = { ...token.meta, imageFrom: from, imageTo: state.pos }
+  }
+  return true
+})
+
 export interface ImageOccurrence {
   from: number
   to: number
@@ -29,6 +43,70 @@ const key = ({ from, slot }: Pick<ImageOccurrence, 'from' | 'slot'>) => `${from}
 export const setImageExpansion = StateEffect.define<{ image: ImageOccurrence; expanded: boolean }>()
 export const setAllImageExpansion = StateEffect.define<boolean>()
 
+type MarkdownToken = ReturnType<typeof imageMarkdown.parse>[number]
+
+function imageSourceRange(token: MarkdownToken, from: unknown, to: unknown, lines: string[], offsets: number[]) {
+  if (!token.map || typeof from !== 'number' || typeof to !== 'number') return
+  const [start, end] = token.map
+  const inlineLines = token.content.split('\n')
+  const before = token.content.slice(0, from).split('\n')
+  const lineIndex = before.length - 1
+  const column = before[lineIndex].length
+  const inlineLine = inlineLines[lineIndex]
+  const sourceLine = lines[start + lineIndex]
+  const length = to - from
+  // A renderable token need not have a uniquely mappable source line (for
+  // example, identical table cells). Only exact single-line spans are shared.
+  if (end - start !== inlineLines.length || sourceLine === undefined || column + length > inlineLine.length) return
+  const offset = sourceLine.indexOf(inlineLine)
+  if (offset === -1 || offset !== sourceLine.lastIndexOf(inlineLine)) return
+  const position = offsets[start + lineIndex] + offset + column
+  return { from: position, to: position + length }
+}
+
+function markdownImages(content: string, anchor: number) {
+  const lines = content.split('\n')
+  let offset = anchor
+  const offsets = lines.map(line => {
+    const start = offset
+    offset += line.length + 1
+    return start
+  })
+  const claims = new Map<number, number>()
+  const candidates = imageMarkdown.parse(content, {}).flatMap(token => (token.children || []).flatMap(child => {
+    if (child.type !== 'image') return []
+    const src = imagePreviewSource(String(child.attrGet('src') ?? ''))
+    if (!src) return []
+    const range = imageSourceRange(token, child.meta?.imageFrom, child.meta?.imageTo, lines, offsets)
+    if (range) claims.set(range.from, (claims.get(range.from) || 0) + 1)
+    return [{
+      range, src, reference: Boolean(child.meta?.label),
+      alt: imageMarkdown.renderer.renderInlineAsText(child.children || [], imageMarkdown.options, {}),
+    }]
+  }))
+  const live: ImageOccurrence[] = []
+  const preview = candidates.map(({ range, src, alt, reference }, index) => {
+    const exact = range && claims.get(range.from) === 1 ? range : undefined
+    const image = exact
+      ? { ...exact, slot: 0, src, alt }
+      : { from: anchor, to: anchor + content.length, slot: index + 1, src, alt }
+    if (exact && !reference) live.push(image)
+    return image
+  })
+  return { live, preview }
+}
+
+function plainTextImages(content: string, anchor: number) {
+  const images: ImageOccurrence[] = []
+  for (const match of content.matchAll(/!\[([^\]\n]*)]\((<([^>]+)>|([^)]+))\)/g)) {
+    const src = imagePreviewSource((match[3] || match[4] || '').trim())
+    if (!src) continue
+    const from = anchor + match.index!
+    images.push({ from, to: from + match[0].length, slot: 0, src, alt: match[1] })
+  }
+  return images
+}
+
 function scanImages(state: EditorState): ImagePresentation {
   const images = new Map<string, ImageView>()
   const liveByBlock = new Map<number, ImageOccurrence[]>()
@@ -38,41 +116,13 @@ function scanImages(state: EditorState): ImagePresentation {
     const content = state.doc.sliceString(anchor, block.content.to)
     if (!content.includes('![')) continue
 
-    const live: ImageOccurrence[] = []
-    for (const match of content.matchAll(/!\[([^\]\n]*)]\((<([^>]+)>|([^)]+))\)/g)) {
-      const src = imagePreviewSource((match[3] || match[4] || '').trim())
-      if (!src) continue
-      const from = anchor + match.index!
-      const image = { from, to: from + match[0].length, slot: 0, src, alt: match[1] }
+    const { live, preview } = block.language === 'markdown'
+      ? markdownImages(content, anchor)
+      : { live: plainTextImages(content, anchor), preview: [] }
+    for (const image of block.language === 'markdown' ? preview : live) {
       images.set(key(image), { ...image, expanded: false })
-      live.push(image)
     }
     if (live.length) liveByBlock.set(anchor, live)
-    if (block.language !== 'markdown') continue
-
-    // Only inline tokens can consume a live occurrence. markdown-it sets meta.label
-    // on reference images, including collapsed and shortcut references.
-    const preview: ImageOccurrence[] = []
-    const matches = new Map<string, ImageOccurrence[]>()
-    for (const image of live) {
-      const src = imageMarkdown.normalizeLink(image.src)
-      const occurrences = matches.get(src) || []
-      occurrences.push(image)
-      matches.set(src, occurrences)
-    }
-    for (const token of imageMarkdown.parse(content, {})) {
-      for (const child of token.children || []) {
-        if (child.type !== 'image') continue
-        const src = imagePreviewSource(String(child.attrGet('src') ?? ''))
-        if (!src) continue
-        const liveImage = child.meta?.label ? undefined : matches.get(src)?.shift()
-        const image = liveImage || {
-          from: anchor, to: anchor, slot: preview.length + 1, src, alt: child.content,
-        }
-        if (!images.has(key(image))) images.set(key(image), { ...image, expanded: false })
-        preview.push(image)
-      }
-    }
     if (preview.length) previewByBlock.set(anchor, preview)
   }
   return { images, liveByBlock, previewByBlock }
@@ -86,10 +136,10 @@ export const imagePresentation = StateField.define<ImagePresentation>({
     const next = transaction.docChanged ? scanImages(transaction.state) : { ...value, images: new Map(value.images) }
     if (transaction.docChanged) {
       for (const image of value.images.values()) {
-        if (!image.expanded) continue
+        if (!image.expanded || (image.slot && transaction.changes.touchesRange(image.from, image.to))) continue
         const from = transaction.changes.mapPos(image.from, image.slot ? -1 : 1)
         const mapped = next.images.get(key({ from, slot: image.slot }))
-        if (mapped?.src === image.src && (image.slot || mapped.to === transaction.changes.mapPos(image.to, -1))) {
+        if (mapped?.src === image.src && mapped.to === transaction.changes.mapPos(image.to, -1)) {
           next.images.set(key(mapped), { ...mapped, expanded: true })
         }
       }
