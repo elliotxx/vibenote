@@ -1,0 +1,25 @@
+src/components/EditorPane.vue
+  s_6b4caf34963105::t_31c226ade5b2a9 526,545-552
+tests/e2e/editor-shortcuts.spec.ts
+  s_6b4caf34963105::t_1870963425cccc 1346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "bd5c52ba3feba71ac48ecbdcfb63c65e6f023b29",
+  "prompts": {},
+  "sessions": {
+    "s_6b4caf34963105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc6e-2db6-7011-8ff7-e3f9fce2c086",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1870963425cccc": 15,
+    "t_31c226ade5b2a9": 15
+  }
+}

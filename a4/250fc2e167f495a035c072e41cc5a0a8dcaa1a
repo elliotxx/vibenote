@@ -1,0 +1,27 @@
+tests/e2e/editor-shortcuts.spec.ts
+  s_6b4caf34963105::t_83c79c68c2687d 767-820
+src/editor/richDecorations.ts
+  s_6b4caf34963105::t_344951794994e3 149
+src/editor/imagePresentation.ts
+  s_6b4caf34963105::t_344951794994e3 53-54,68-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a4250fc2e167f495a035c072e41cc5a0a8dcaa1a",
+  "prompts": {},
+  "sessions": {
+    "s_6b4caf34963105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc6e-2db6-7011-8ff7-e3f9fce2c086",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_344951794994e3": 6,
+    "t_83c79c68c2687d": 6
+  }
+}

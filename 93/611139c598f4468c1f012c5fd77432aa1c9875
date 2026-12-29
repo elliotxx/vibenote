@@ -1,0 +1,49 @@
+src/App.vue
+  s_6b4caf34963105::t_eeca4de3727fd4 6,36-41,282,284-286
+src/components/EditorPane.vue
+  s_6b4caf34963105::t_eeca4de3727fd4 102,515-521,532,3320,3325
+tests/e2e/editor-shortcuts.spec.ts
+  s_6b4caf34963105::t_ba01b4c016ed20 1283-1350
+  s_f28a88c4454ed6::t_86b6c08460449f 1282
+src/stores/workspace.ts
+  s_6b4caf34963105::t_eeca4de3727fd4 373
+  s_6b4caf34963105::t_5170cfebe85d16 6-13,71,89-91,280-285
+  s_ac3bc354adc5e3::t_00bf77f4837743 286-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "93611139c598f4468c1f012c5fd77432aa1c9875",
+  "prompts": {},
+  "sessions": {
+    "s_6b4caf34963105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc6e-2db6-7011-8ff7-e3f9fce2c086",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    },
+    "s_ac3bc354adc5e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b784-8cb5-75b1-a54a-1e1b84c02449",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    },
+    "s_f28a88c4454ed6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bfda-792d-7432-9e6e-b3afe8ebadbb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5170cfebe85d16": 14,
+    "t_ba01b4c016ed20": 14,
+    "t_eeca4de3727fd4": 14
+  }
+}

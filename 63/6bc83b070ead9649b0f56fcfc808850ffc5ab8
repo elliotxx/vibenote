@@ -1,0 +1,26 @@
+src/editor/imagePresentation.ts
+  s_6b4caf34963105::t_54b660b2164ba8 13-26,46-109,119-122,139,142
+tests/e2e/editor-shortcuts.spec.ts
+  s_6b4caf34963105::t_f209e937cc399f 785,794-799,812-817,821,823,825-826,836,840-865
+  s_6b4caf34963105::t_03957b255cf12b 866-867
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "636bc83b070ead9649b0f56fcfc808850ffc5ab8",
+  "prompts": {},
+  "sessions": {
+    "s_6b4caf34963105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc6e-2db6-7011-8ff7-e3f9fce2c086",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_54b660b2164ba8": 7,
+    "t_f209e937cc399f": 7
+  }
+}

@@ -1,0 +1,29 @@
+src/components/EditorPane.vue
+  s_6b4caf34963105::t_d8fa2290fc0bb7 304,306,549,551-552,555,567,570,572-573
+  s_6b4caf34963105::t_a7692a1ddc3efe 557-558,562-565,571
+  s_6b4caf34963105::t_e86bdca8905980 305,550,553-554,556,559-561,566,568-569
+tests/e2e/editor-shortcuts.spec.ts
+  s_6b4caf34963105::t_e135feaaf503eb 1285,1303-1309,1317-1318,1321,1323,1325,1327-1346,1348-1349,1351-1365
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "7a92c15d2fe7438bf8272da36e57a8ca54411667",
+  "prompts": {},
+  "sessions": {
+    "s_6b4caf34963105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc6e-2db6-7011-8ff7-e3f9fce2c086",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a7692a1ddc3efe": 15,
+    "t_d8fa2290fc0bb7": 15,
+    "t_e135feaaf503eb": 15,
+    "t_e86bdca8905980": 15
+  }
+}

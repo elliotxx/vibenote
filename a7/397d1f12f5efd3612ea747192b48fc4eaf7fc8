@@ -1,0 +1,46 @@
+src/editor/richDecorations.ts
+  s_6b4caf34963105::t_3d8855df0675d1 14-21,64,66,68,70,72-77,81-94,99,102-103,105-107,112-123,130,142-148,152,154-155,242,415-416,418-419
+  s_6b4caf34963105::t_ba2b39af1f1b21 104,108-111,128,133-136,141,149
+electron/main.js
+  s_6b4caf34963105::t_e202cbbf7a3443 1316-1318,1320-1321
+  s_6b4caf34963105::t_7e5916b3b547bd 1319,1730-1749
+src/style.css
+  s_6b4caf34963105::t_e202cbbf7a3443 1104,1113,1160,1163-1164,1167-1177,1209,1211-1214,1217-1237
+src/components/EditorPane.vue
+  s_6b4caf34963105::t_7e5916b3b547bd 937,959,1193-1203
+  s_6b4caf34963105::t_bf972d23505c0e 33-34,90,113-115,300,401,908,924-936,938-958,960-970,1136,1179,1192,1204-1206,1212,1245,2106-2107,3582-3593
+src/editor/imagePresentation.ts
+  s_6b4caf34963105::t_3d8855df0675d1 13
+  s_6b4caf34963105::t_7e5916b3b547bd 127-137
+  s_6b4caf34963105::t_6a3b0ccc415abb 1-12,14-126,138-159
+src/editor/markdownBlockPreview.ts
+  s_6b4caf34963105::t_ba2b39af1f1b21 1,22-30,113,121,129,132,142-155,171,190-191,194-227,311,343-344
+electron/preload.cjs
+  s_6b4caf34963105::t_7e5916b3b547bd 63
+src/vite-env.d.ts
+  s_6b4caf34963105::t_7e5916b3b547bd 146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a7397d1f12f5efd3612ea747192b48fc4eaf7fc8",
+  "prompts": {},
+  "sessions": {
+    "s_6b4caf34963105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc6e-2db6-7011-8ff7-e3f9fce2c086",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_3d8855df0675d1": 5,
+    "t_6a3b0ccc415abb": 5,
+    "t_7e5916b3b547bd": 5,
+    "t_ba2b39af1f1b21": 5,
+    "t_bf972d23505c0e": 5,
+    "t_e202cbbf7a3443": 5
+  }
+}
