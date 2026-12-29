@@ -1,0 +1,41 @@
+src/components/EditorPane.vue
+  s_6b4caf34963105::t_2a1468f12f1e10 3906-3908,3910-3912,3914-3957,3960
+  s_6b4caf34963105::t_d22039c848c7d6 1677,1687-1688
+  s_6b4caf34963105::t_237bdfe5ae3fc4 3867
+  s_6b4caf34963105::t_78a2fe2a2d8b46 314,1542,1544,1549-1553,1578-1583,1605,1617,1619,1662,1664,1668,3905,3961
+  s_6b4caf34963105::t_bc628981b8f8b6 294,401-404,432-433,2647
+src/style.css
+  s_6b4caf34963105::t_7e5f98a4670742 1847,1850,2252-2266,2268-2272
+  s_6b4caf34963105::t_c1a1404eaab797 1943-1960
+  s_6b4caf34963105::t_04f73a0974a4bf 2216-2251,2267,2273-2274
+  s_6b4caf34963105::t_fa5e7f4a6d0a85 1744-1746,2215
+tests/e2e/ai-settings.spec.ts
+  s_6b4caf34963105::t_cddba48de30c5d 343-389
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "4ac3420148525e7274f2434da145b9129d98eb62",
+  "prompts": {},
+  "sessions": {
+    "s_6b4caf34963105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc6e-2db6-7011-8ff7-e3f9fce2c086",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_04f73a0974a4bf": 38,
+    "t_237bdfe5ae3fc4": 38,
+    "t_2a1468f12f1e10": 38,
+    "t_78a2fe2a2d8b46": 38,
+    "t_7e5f98a4670742": 38,
+    "t_bc628981b8f8b6": 38,
+    "t_c1a1404eaab797": 38,
+    "t_cddba48de30c5d": 38,
+    "t_d22039c848c7d6": 38
+  }
+}
