@@ -1,6 +1,6 @@
 import MarkdownIt from 'markdown-it'
 import { StateEffect, StateField, type EditorState } from '@codemirror/state'
-import type { EditorView } from '@codemirror/view'
+import { ViewPlugin, type EditorView } from '@codemirror/view'
 import { blockField } from './blocks'
 import { imagePreviewSource } from './imagePreview'
 
@@ -173,18 +173,124 @@ export function toggleFocusedImage(view: EditorView, image: ImageOccurrence) {
   frame?.focus({ preventScroll: true })
 }
 
+type ImageAction = { image: ImageOccurrence; edit: () => void }
+
+const imageActions = new WeakMap<HTMLElement, ImageAction>()
+const resizeDoubleClickInterval = 280
+const doubleClickSlop = 4
+
+type ImageClick = ImageAction & {
+  document: EditorState['doc']
+  x: number
+  y: number
+  time: number
+  expanded: boolean
+}
+
+function imageActionAt(event: MouseEvent) {
+  const frame = event.target instanceof Element ? event.target.closest<HTMLElement>('.image-frame') : null
+  return frame ? imageActions.get(frame) : undefined
+}
+
+export const imagePointerGestures = ViewPlugin.fromClass(class {
+  private firstClick: ImageClick | undefined
+
+  private readonly view: EditorView
+
+  constructor(view: EditorView) {
+    this.view = view
+    view.dom.addEventListener('mousedown', this.onMouseDown, true)
+    view.dom.addEventListener('click', this.onClick, true)
+    view.dom.addEventListener('wheel', this.clear, { capture: true, passive: true })
+    view.dom.addEventListener('keydown', this.clear, true)
+    view.dom.addEventListener('contextmenu', this.clear, true)
+  }
+
+  destroy() {
+    const { dom } = this.view
+    dom.removeEventListener('mousedown', this.onMouseDown, true)
+    dom.removeEventListener('click', this.onClick, true)
+    dom.removeEventListener('wheel', this.clear, true)
+    dom.removeEventListener('keydown', this.clear, true)
+    dom.removeEventListener('contextmenu', this.clear, true)
+  }
+
+  private clear = () => { this.firstClick = undefined }
+
+  private secondClick(event: MouseEvent, action: ImageAction | undefined) {
+    const first = this.firstClick
+    if (!first || event.detail === 0 || event.button !== 0 || this.view.state.doc !== first.document) return
+    if (Math.abs(event.clientX - first.x) > doubleClickSlop || Math.abs(event.clientY - first.y) > doubleClickSlop) return
+    if (action && key(action.image) !== key(first.image)) return
+    if (event.detail < 2 && (action || event.timeStamp - first.time > resizeDoubleClickInterval)) return
+    if (imageExpanded(this.view.state, first.image) === first.expanded) return
+    return first
+  }
+
+  private onMouseDown = (event: MouseEvent) => {
+    const action = imageActionAt(event)
+    if (event.button === 0 && (action || this.secondClick(event, action))) {
+      event.preventDefault()
+      event.stopPropagation()
+    } else {
+      this.clear()
+    }
+  }
+
+  private onClick = (event: MouseEvent) => {
+    if (event.button !== 0) return
+    const action = imageActionAt(event)
+    const first = this.secondClick(event, action)
+    this.clear()
+    if (!action && !first) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (first) {
+      // The first click may have moved the image out from under the pointer.
+      this.view.dispatch({ effects: setImageExpansion.of({ image: first.image, expanded: first.expanded }) })
+      first.edit()
+      return
+    }
+    if (!action) return
+    const { image } = action
+    if (event.detail === 0 || document.activeElement?.getAttribute('data-image-occurrence') === key(image)) {
+      toggleFocusedImage(this.view, image)
+    } else {
+      this.view.dispatch({ effects: imageExpansionEffect(this.view, image) })
+    }
+    if (event.detail > 0) {
+      this.firstClick = {
+        ...action,
+        document: this.view.state.doc,
+        x: event.clientX,
+        y: event.clientY,
+        time: event.timeStamp,
+        expanded: !imageExpanded(this.view.state, image),
+      }
+    }
+  }
+})
+
 type Dimensions = { width: number; height: number }
 const dimensionsByEditor = new WeakMap<EditorView, Map<string, Dimensions>>()
 
 export function bindImageFrame(
-  frame: HTMLElement, img: HTMLImageElement, view: EditorView, image: ImageOccurrence, expanded: boolean,
+  frame: HTMLElement, img: HTMLImageElement, view: EditorView, image: ImageOccurrence, expanded: boolean, edit: () => void,
 ) {
   const { src } = image
   frame.dataset.imageOccurrence = key(image)
+  imageActions.set(frame, { image, edit })
   let dimensions = dimensionsByEditor.get(view)
   if (!dimensions) dimensionsByEditor.set(view, dimensions = new Map())
   const cache = dimensions
   frame.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ' || event.key === 'F2') {
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.key === 'F2') edit()
+      else toggleFocusedImage(view, image)
+      return
+    }
     if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
     if (!img.naturalWidth || !window.vibenote.image.showContextMenu) return
     const rect = img.getBoundingClientRect()

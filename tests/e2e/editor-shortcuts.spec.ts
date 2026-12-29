@@ -613,9 +613,12 @@ test.describe('editor text selection shortcuts', () => {
     const image = page.locator('.image-widget').first()
     await expect(image).toBeVisible()
 
-    await image.click()
-    await expect.poll(() => hasNoVisibleSelectionHighlight(page)).toBe(true)
-    await expect.poll(() => hasVisibleCursor(page)).toBe(false)
+    const selectImageSource = async () => {
+      await image.focus()
+      await page.keyboard.press('F2')
+      await page.keyboard.press('Shift+End')
+    }
+    await selectImageSource()
     await expect.poll(() => copySelection(page)).toBe('![image](</tmp/vibenote-e2e-image.png>)')
 
     await page.keyboard.press('Delete')
@@ -623,15 +626,17 @@ test.describe('editor text selection shortcuts', () => {
     await expect(page.locator('.cm-content')).not.toContainText('![image](</tmp/vibenote-e2e-image.png>)')
 
     await page.keyboard.press(`${modifier}+Z`)
+    await clickLine(page, 'After image')
     await expect(page.locator('.image-widget')).toHaveCount(1)
 
-    await image.click()
+    await selectImageSource()
     await page.evaluate(() => navigator.clipboard.writeText('replacement image line'))
     await page.keyboard.press(`${modifier}+V`)
     await expect(page.locator('.cm-content')).toContainText('replacement image line')
     await expect(page.locator('.image-widget')).toHaveCount(0)
 
     await page.keyboard.press(`${modifier}+Z`)
+    await clickLine(page, 'After image')
     await expect(page.locator('.image-widget')).toHaveCount(1)
 
     await image.dblclick()
@@ -662,8 +667,9 @@ test.describe('editor text selection shortcuts', () => {
     await page.goto('about:blank')
     await loadFixture(page, imageFixtureContent())
 
-    const image = page.locator('.image-widget').first()
-    await image.click()
+    await clickLine(page, 'Image note')
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowRight')
     await expect.poll(() => hasVisibleCursor(page)).toBe(false)
 
     await page.keyboard.press('ArrowRight')
@@ -678,7 +684,9 @@ test.describe('editor text selection shortcuts', () => {
 
     await page.goto('about:blank')
     await loadFixture(page, imageFixtureContent())
-    await page.locator('.image-widget').first().click()
+    await clickLine(page, 'Image note')
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowRight')
     await page.keyboard.press('ArrowRight')
     await expect.poll(() => hasVisibleImageCursor(page, 'right')).toBe(true)
     await page.keyboard.press('ArrowLeft')
@@ -701,7 +709,9 @@ test.describe('editor text selection shortcuts', () => {
 
     await page.goto('about:blank')
     await loadFixture(page, imageFixtureContent())
-    await page.locator('.image-widget').first().click()
+    await clickLine(page, 'Image note')
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowRight')
     await page.keyboard.press('ArrowRight')
     await page.keyboard.press('ArrowRight')
     await expect(page.locator('.image-widget')).toHaveCount(1)
@@ -748,7 +758,9 @@ test.describe('editor text selection shortcuts', () => {
 
     await page.goto('about:blank')
     await loadFixture(page, imageFixtureContent())
-    await page.locator('.image-widget').first().click()
+    await clickLine(page, 'After image')
+    await page.keyboard.press('Home')
+    await page.keyboard.press('ArrowLeft')
     await page.keyboard.press('ArrowLeft')
     await expect(page.locator('.image-widget')).toHaveCount(1)
     await expect.poll(() => hasVisibleCursor(page)).toBe(false)
@@ -763,6 +775,50 @@ test.describe('editor text selection shortcuts', () => {
     await expect(page.locator('.cm-content')).toContainText('Image note tail')
     await expect(page.locator('.cm-content')).not.toContainText('![image](</tmp/vibenote-e2e-image.png>)')
   })
+
+  for (const preview of [false, true]) {
+    test(`toggles immediately and edits on a second click outside the shrunken image (${preview ? 'full' : 'live'} preview)`, async ({ page }) => {
+      const url = 'http://127.0.0.1:3344/pointer-image.svg'
+      await page.route(url, route => route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="teal"/></svg>',
+      }))
+      await loadFixture(page, imageFixtureContent().replace('/tmp/vibenote-e2e-image.png', url))
+      if (preview) {
+        await hoverBlockTopRight(page, 'Image note')
+        await page.getByRole('button', { name: '预览模式', exact: true }).click()
+      }
+      const image = page.getByRole('button', { name: 'image', exact: true })
+      await expect.poll(() => image.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(320)
+      await page.keyboard.press('F6')
+      const expandAll = page.getByRole('button', { name: '全部展开', exact: true })
+      await expect(expandAll).toBeFocused()
+      const status = await page.locator('.status-coordinate').innerText()
+      const center = (await image.boundingBox())!
+      await page.evaluate(() => {
+        window.addEventListener('click', () => {
+          requestAnimationFrame(() => {
+            const element = document.querySelector('.image-frame')
+            document.documentElement.dataset.firstFrameSize = element?.getAttribute('aria-pressed') || ''
+          })
+        }, { once: true, capture: true })
+      })
+      await page.mouse.click(center.x + center.width / 2, center.y + center.height / 2)
+      await expect(page.locator('html')).toHaveAttribute('data-first-frame-size', 'true')
+      await expect(page.getByRole('button', { name: '全部缩略图', exact: true })).toBeFocused()
+      await expect(page.locator('.status-coordinate')).toHaveText(status)
+      const expanded = (await image.boundingBox())!
+      expect(expanded.width).toBeGreaterThan(200)
+      // The second mouse down lands on editor content after the first click shrinks the image.
+      await page.mouse.dblclick(expanded.x + 210, expanded.y + 35, { delay: 40 })
+      await expect(page.locator('.cm-content')).toBeFocused()
+      if (preview) {
+        await expect(page.locator('.markdown-preview')).toHaveCount(0)
+      } else {
+        await expect(page.locator('.cm-line').filter({ hasText: '![image]' })).toHaveText(`![image](<${url}>)`)
+      }
+    })
+  }
 
   test('keeps keyboard focus on the image through consecutive size toggles', async ({ page }) => {
     await loadFixture(page, imageFixtureContent())
