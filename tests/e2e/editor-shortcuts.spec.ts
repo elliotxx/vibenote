@@ -865,6 +865,82 @@ test.describe('editor text selection shortcuts', () => {
     await expect(preview.nth(2)).toHaveAttribute('aria-pressed', 'true')
   })
 
+  test('puts image sizing in the existing toolbar and keeps it usable at narrow widths', async ({ page }) => {
+    const src = 'http://127.0.0.1:3344/toolbar-fixture.svg'
+    await page.route(src, route => route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="teal"/></svg>',
+    }))
+    const content = [
+      JSON.stringify({ formatVersion: '1.0.0', name: 'Image toolbar' }),
+      '---block:markdown;auto=0;created=2026-07-01T10:38:41.565Z',
+      '# Image toolbar',
+      '',
+      `![First](<${src}>)`,
+      '',
+      `![Second](<${src}>)`,
+      '',
+      ...Array.from({ length: 140 }, (_, index) => `Sample line ${index}`),
+    ].join('\n')
+    await loadFixture(page, content)
+    const toolbar = page.getByRole('group', { name: '当前块操作' })
+    const expandAll = toolbar.getByRole('button', { name: '全部展开', exact: true })
+    const shrinkAll = toolbar.getByRole('button', { name: '全部缩略图', exact: true })
+    const first = page.getByRole('button', { name: 'First', exact: true })
+    const second = page.getByRole('button', { name: 'Second', exact: true })
+    const size = () => first.evaluate(image => {
+      const { width, height } = image.getBoundingClientRect()
+      return [width, height]
+    })
+    await expect.poll(size).toEqual([120, 80])
+
+    await hoverEditorTopRight(page)
+    await expect(expandAll).toBeVisible()
+    await expect(page.getByRole('button', { name: '全部展开', exact: true })).toHaveCount(1)
+    await first.click()
+    await expect(first).toHaveAttribute('aria-pressed', 'true')
+    await expect(second).toHaveAttribute('aria-pressed', 'false')
+
+    await page.setViewportSize({ width: 390, height: 690 })
+    await clickLine(page, 'Image toolbar')
+    await page.keyboard.press('F6')
+    await expect(expandAll).toBeFocused()
+    const toolbarBox = (await toolbar.boundingBox())!
+    expect(toolbarBox.x).toBeGreaterThanOrEqual(0)
+    expect(toolbarBox.x + toolbarBox.width).toBeLessThanOrEqual(390)
+    await page.keyboard.press('Enter')
+    await expect(shrinkAll).toBeFocused()
+    await expect(second).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Space')
+    await expect(expandAll).toBeFocused()
+    await expect(first).toHaveAttribute('aria-pressed', 'false')
+    await expect(second).toHaveAttribute('aria-pressed', 'false')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.cm-content')).toBeFocused()
+    await expect(page.locator('.cm-line').filter({ hasText: 'Image toolbar' })).toHaveText('# Image toolbar')
+
+    const scroller = page.locator('.cm-scroller')
+    const scrollTop = () => scroller.evaluate(element => element.scrollTop)
+    await page.mouse.move(160, 300)
+    await page.mouse.wheel(0, 1600)
+    await expect.poll(scrollTop).toBeGreaterThan(1200)
+    await expect(first).toHaveCount(0)
+    await page.mouse.wheel(0, -1600)
+    await expect.poll(scrollTop).toBeLessThan(25)
+    await expect.poll(size).toEqual([120, 80])
+    const returnedTop = await scrollTop()
+    await page.waitForTimeout(200)
+    expect(await scrollTop()).toBe(returnedTop)
+
+    await first.focus()
+    await page.keyboard.press('Enter')
+    await expect(first).toHaveAttribute('aria-pressed', 'true')
+    await expect(first).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(first).toHaveAttribute('aria-pressed', 'false')
+    await expect(first).toBeFocused()
+  })
+
   test('keeps status actions visible at max editor font size', async ({ page }) => {
     await page.setViewportSize({ width: 420, height: 520 })
     await page.addInitScript(() => {
@@ -922,6 +998,7 @@ test.describe('editor text selection shortcuts', () => {
     await hoverEditorTopRight(page)
     await expect(toolbar).toBeVisible()
     await expect(toolbar.locator('.block-action-button')).toHaveCount(9)
+    await expect(toolbar.getByRole('button', { name: '全部展开', exact: true })).toHaveCount(0)
     await page.waitForTimeout(500)
     await expect(toolbar).toBeVisible()
 

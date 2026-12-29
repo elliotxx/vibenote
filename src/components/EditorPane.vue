@@ -110,6 +110,7 @@ const emit = defineEmits<{
 }>()
 const editorHost = ref<HTMLElement | null>(null)
 const editorMount = ref<HTMLElement | null>(null)
+const imageToggleButton = ref<HTMLButtonElement | null>(null)
 const imageCount = ref(0)
 const allImagesExpanded = ref(false)
 const imageToggleLabel = computed(() => allImagesExpanded.value ? '全部缩略图' : '全部展开')
@@ -931,6 +932,14 @@ function toggleAllImages() {
   view?.dispatch({ effects: setAllImageExpansion.of(!allImagesExpanded.value) })
 }
 
+function focusImageToggle(editor: EditorView) {
+  if (!imageCount.value || searchVisible.value) return false
+  updateBlockToolbar(editor, true)
+  if (!blockToolbar.value.visible) return false
+  void nextTick(() => imageToggleButton.value?.focus({ preventScroll: true }))
+  return true
+}
+
 async function pasteImage(editor: EditorView, file: File) {
   const documentPath = store.currentPath
   const storageMode = store.settings.imageStorage
@@ -1029,6 +1038,7 @@ function mountEditor() {
         { key: 'Mod-ArrowUp', run: moveToPreviousBlock },
         { key: 'Mod-ArrowDown', run: moveToNextBlock },
         { key: 'Mod-l', run: focusLanguageSelector },
+        { key: 'F6', run: focusImageToggle },
         { key: 'Shift-Alt-f', run: formatBlockFromKeymap },
         { key: 'Mod-b', run: editor => wrapMarkdownSelection(editor, '**', '**', 'bold') },
         { key: 'Mod-i', run: editor => wrapMarkdownSelection(editor, '*', '*', 'italic') },
@@ -2327,15 +2337,14 @@ function updateAiQuickActions(editor: EditorView | null) {
   }
 }
 
-function updateBlockToolbar(editor: EditorView | null) {
+function updateBlockToolbar(editor: EditorView | null, revealForKeyboard = false) {
   const toolbarFocused = Boolean(document.activeElement?.closest('.block-toolbar'))
-  const shouldReveal = blockToolbarPointerActive.value || blockAiMenuOpen.value || toolbarFocused
+  const shouldReveal = revealForKeyboard || blockToolbarPointerActive.value || blockAiMenuOpen.value || toolbarFocused
   if (
     !editor
     || !editorHost.value
     || !shouldReveal
     || (minimapActive.value && !blockAiMenuOpen.value)
-    || (!editor.hasFocus && !blockToolbarPointerActive.value && !blockAiMenuOpen.value && !toolbarFocused)
   ) {
     blockToolbar.value = { ...blockToolbar.value, visible: false }
     return
@@ -2364,7 +2373,7 @@ function updateBlockToolbar(editor: EditorView | null) {
 
 function onEditorScroll() {
   if (blockAiMenuOpen.value) closeBlockAiMenu()
-  hideBlockToolbar()
+  if (!imageToggleButton.value || document.activeElement !== imageToggleButton.value) hideBlockToolbar()
   updateScrollJump()
   syncAiSuggestionPositions()
   scheduleBlockToolbarUpdate()
@@ -3579,18 +3588,6 @@ function onGotoLine(event: CustomEvent<SearchResult>) {
       @mouseleave="onEditorHostMouseLeave"
     >
       <div ref="editorMount" class="editor-mount" />
-      <button
-        v-if="imageCount && !searchVisible"
-        type="button"
-        class="image-size-button"
-        :aria-label="imageToggleLabel"
-        :title="imageToggleLabel"
-        @mousedown.prevent
-        @click="toggleAllImages"
-      >
-        <Minimize2 v-if="allImagesExpanded" :size="16" aria-hidden="true" />
-        <Maximize2 v-else :size="16" aria-hidden="true" />
-      </button>
       <Transition name="editor-search">
         <aside
           v-if="searchVisible"
@@ -4115,6 +4112,22 @@ function onGotoLine(event: CustomEvent<SearchResult>) {
             <component :is="option.icon" :size="14" />
           </button>
         </div>
+        <button
+          v-if="imageCount && !searchVisible"
+          ref="imageToggleButton"
+          type="button"
+          class="block-action-button"
+          :aria-label="imageToggleLabel"
+          :data-tooltip="imageToggleLabel"
+          :title="imageToggleLabel"
+          aria-keyshortcuts="F6"
+          @mousedown.prevent
+          @click="toggleAllImages"
+          @keydown.esc.stop.prevent="focusEditorContent"
+        >
+          <Minimize2 v-if="allImagesExpanded" :size="14" aria-hidden="true" />
+          <Maximize2 v-else :size="14" aria-hidden="true" />
+        </button>
         <span class="block-toolbar-divider" aria-hidden="true"></span>
         <button
           class="block-action-button danger"

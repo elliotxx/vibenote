@@ -1160,7 +1160,7 @@ select:focus {
 .image-frame {
   display: inline-block;
   position: relative;
-  width: min(100%, var(--image-display-width, 144px));
+  width: min(100%, var(--image-display-width, 120px));
   aspect-ratio: var(--image-display-ratio, 3 / 2);
   margin: 6px 0;
   vertical-align: top;
@@ -1171,8 +1171,7 @@ select:focus {
   cursor: zoom-out;
 }
 
-.image-frame:focus-visible,
-.image-size-button:focus-visible {
+.image-frame:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -1215,26 +1214,6 @@ select:focus {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface-control);
-}
-
-.image-size-button {
-  position: absolute;
-  top: 8px;
-  right: 16px;
-  z-index: 9;
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  color: var(--ink-soft);
-  background: var(--surface-control);
-  cursor: pointer;
-}
-
-.image-size-button:hover {
-  color: var(--accent);
 }
 
 .math-result {
