@@ -1343,6 +1343,7 @@ test.describe('editor text selection shortcuts', () => {
         before.selectNodeContents(line)
         before.setEnd(caret.startContainer, caret.startOffset)
         const offset = before.toString().length
+        caret.setEnd(caret.startContainer, caret.startOffset + 1)
         return { text: line.textContent!, offset, y: caret.getBoundingClientRect().top - top }
       })
       expect(reading.offset).toBeGreaterThan(0)

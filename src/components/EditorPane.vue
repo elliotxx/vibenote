@@ -523,6 +523,7 @@ function applyEditorViewSettings(editor: EditorView | null) {
   const readingPosition = previousFontSize && previousFontSize !== fontSize
     ? captureZoomReadingPosition(editor)
     : null
+  const zoomAnchor = readingPosition ? zoomReadingPosition : null
   editor.dom.style.setProperty('--editor-font-size', fontSize)
   editorHost.value?.style.setProperty('--editor-font-size', fontSize)
   const tabSize = Math.min(8, Math.max(2, Math.trunc(store.settings.tabSize || 4)))
@@ -541,7 +542,14 @@ function applyEditorViewSettings(editor: EditorView | null) {
   editor.dom.classList.toggle('dark-editor', store.settings.theme === 'dark')
   editor.requestMeasure()
   window.requestAnimationFrame(() => {
-    if (editor === view) editor.requestMeasure()
+    if (editor !== view) return
+    editor.requestMeasure()
+    if (!zoomAnchor || zoomReadingPosition !== zoomAnchor || zoomAnchor.document !== editor.state.doc) return
+    // Widget heights and viewport anchoring may settle after the initial zoom scroll.
+    const rect = editor.coordsAtPos(zoomAnchor.position, zoomAnchor.side)
+    if (!rect) return
+    const delta = rect.top - editor.scrollDOM.getBoundingClientRect().top - zoomAnchor.offset
+    if (Math.abs(delta) > 1) editor.scrollDOM.scrollTop += delta
   })
 }
 
