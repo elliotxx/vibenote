@@ -3,6 +3,14 @@ import { reactive, ref } from 'vue'
 
 export type ImageStorageMode = 'beside-file' | 'app-data'
 
+export const EDITOR_FONT_MIN = 8
+export const EDITOR_FONT_MAX = 48
+export const EDITOR_FONT_DEFAULT = 13
+
+function clampEditorFontSize(value: number) {
+  return Math.min(EDITOR_FONT_MAX, Math.max(EDITOR_FONT_MIN, Math.round(value)))
+}
+
 export type Settings = {
   theme: 'light' | 'dark'
   fontSize: number
@@ -60,7 +68,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   })
   const settings = reactive<Settings>({
     theme: 'light',
-    fontSize: 13,
+    fontSize: EDITOR_FONT_DEFAULT,
     tabSize: 4,
     defaultLanguage: 'markdown',
     imageStorage: 'beside-file',
@@ -78,6 +86,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (stored) {
       const parsed = JSON.parse(stored)
       Object.assign(settings, parsed)
+      settings.fontSize = Number.isFinite(parsed.fontSize)
+        ? clampEditorFontSize(parsed.fontSize)
+        : EDITOR_FONT_DEFAULT
       settings.imageStorage = parsed.imageStorage === 'app-data' ? 'app-data' : 'beside-file'
       settings.priorityLineEmphasis = parsed.priorityLineEmphasis === true
       settings.hoverMinimap = parsed.hoverMinimap === true
@@ -266,6 +277,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     persistLocalSettings()
   }
 
+  function setEditorFontSize(value: number) {
+    if (!Number.isFinite(value)) return
+    const size = clampEditorFontSize(value)
+    if (settings.fontSize === size) return
+    settings.fontSize = size
+    saveLocalSettings()
+  }
+
   async function saveSettings() {
     persistLocalSettings()
     window.vibenote.settings.setTheme(settings.theme)
@@ -351,6 +370,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     openSearchResult,
     saveLocalSettings,
     saveSettings,
+    setEditorFontSize,
     setAiApiKey,
     clearAiApiKey,
     testAiConnection,

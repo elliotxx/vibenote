@@ -99,7 +99,7 @@ import {
   type EditorSearchScope,
 } from '../editor/search'
 import { selectionMatchHighlighter } from '../editor/selectionMatches'
-import { useWorkspaceStore } from '../stores/workspace'
+import { EDITOR_FONT_DEFAULT, useWorkspaceStore } from '../stores/workspace'
 import HoverMinimap from './HoverMinimap.vue'
 
 const store = useWorkspaceStore()
@@ -299,9 +299,6 @@ let unsubscribeEditorCommand: (() => void) | null = null
 let unsubscribeQuitFlush: (() => void) | null = null
 let editorBufferPath: string | null = null
 const pendingImagePastes = new Set<{ selection: EditorSelection; target: EditorSelection }>()
-const EDITOR_FONT_MIN = 11
-const EDITOR_FONT_MAX = 48
-const EDITOR_FONT_DEFAULT = 13
 const AI_POPOVER_MIN_WIDTH = 560
 const AI_POPOVER_MIN_HEIGHT = 260
 const AI_POPOVER_WIDTH_FACTOR = 34
@@ -515,6 +512,13 @@ function priorityLineEmphasisExtensions() {
 
 function applyEditorViewSettings(editor: EditorView | null) {
   if (!editor) return
+  const previousFontSize = editor.dom.style.getPropertyValue('--editor-font-size')
+  const fontSize = `${store.settings.fontSize}px`
+  const readingPosition = previousFontSize && previousFontSize !== fontSize
+    ? editor.scrollSnapshot()
+    : null
+  editor.dom.style.setProperty('--editor-font-size', fontSize)
+  editorHost.value?.style.setProperty('--editor-font-size', fontSize)
   const tabSize = Math.min(8, Math.max(2, Math.trunc(store.settings.tabSize || 4)))
   editor.dispatch({
     effects: [
@@ -525,10 +529,9 @@ function applyEditorViewSettings(editor: EditorView | null) {
       priorityLineEmphasisCompartment.reconfigure(
         priorityLineEmphasisExtensions(),
       ),
+      ...(readingPosition ? [readingPosition] : []),
     ],
   })
-  editor.dom.style.setProperty('--editor-font-size', `${store.settings.fontSize}px`)
-  editorHost.value?.style.setProperty('--editor-font-size', `${store.settings.fontSize}px`)
   editor.dom.classList.toggle('dark-editor', store.settings.theme === 'dark')
   editor.requestMeasure()
   window.requestAnimationFrame(() => {
@@ -3314,14 +3317,12 @@ function runEditorCommand(command: EditorCommand, editor: EditorView) {
 }
 
 function adjustEditorFontSize(delta: number) {
-  store.settings.fontSize = Math.min(EDITOR_FONT_MAX, Math.max(EDITOR_FONT_MIN, store.settings.fontSize + delta))
-  void store.saveSettings()
+  store.setEditorFontSize(store.settings.fontSize + delta)
   return true
 }
 
 function resetEditorFontSize() {
-  store.settings.fontSize = EDITOR_FONT_DEFAULT
-  void store.saveSettings()
+  store.setEditorFontSize(EDITOR_FONT_DEFAULT)
   return true
 }
 

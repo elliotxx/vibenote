@@ -1280,6 +1280,75 @@ test.describe('editor text selection shortcuts', () => {
     await expect.poll(() => page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1)
   })
 
+  for (const language of ['text', 'markdown']) {
+    test(`preserves the reading position during font zoom in long ${language} notes`, async ({ page }) => {
+      const paragraph = 'Synthetic wrapped text to measure the vertical position of the reading anchor. '.repeat(3)
+      const content = [
+        JSON.stringify({ formatVersion: '1.0.0', name: 'Zoom' }),
+        `---block:${language};auto=0;created=2026-07-01T10:38:41.565Z`,
+        ...Array.from({ length: 260 }, (_, index) => `Paragraph ${String(index).padStart(3, '0')} ${paragraph}`),
+        'Selection at the end of the fixture',
+      ]
+      if (language === 'markdown') {
+        const image = '![Fixture](http://127.0.0.1:3344/zoom-fixture.svg)'
+        content.splice(36, 0, image, '', image, '')
+        await page.route('**/zoom-fixture.svg', route => route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="teal"/></svg>',
+        }))
+      }
+      await loadFixture(page, content.join('\n'))
+      const scroller = page.locator('.cm-scroller')
+      await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+      await expect(page.getByText('Selection at the end of the fixture')).toBeVisible()
+      await clickLine(page, 'Selection at the end of the fixture')
+      await page.keyboard.press('Shift+End')
+      const selected = await page.evaluate(() => window.getSelection()?.toString())
+
+      const top = await scroller.evaluate(element => element.scrollTop)
+      await page.mouse.wheel(0, -2700)
+      await expect.poll(() => scroller.evaluate(element => element.scrollTop)).toBeLessThan(top - 2600)
+      const reading = await scroller.evaluate(element => {
+        const top = element.getBoundingClientRect().top
+        const line = Array.from(element.querySelectorAll('.cm-line')).find(line => {
+          const rect = line.getBoundingClientRect()
+          return rect.top <= top + 8 && rect.bottom > top + 8
+        })!
+        return { text: line.textContent, y: line.getBoundingClientRect().top - top }
+      })
+      const anchor = page.locator('.cm-line').filter({ hasText: reading.text! })
+      const fontSize = () => page.locator('.cm-editor').evaluate(element => getComputedStyle(element).fontSize)
+      const expectReadingPosition = () => expect.poll(() => anchor.evaluate(line => {
+        return Math.abs(line.getBoundingClientRect().top - line.closest('.cm-scroller')!.getBoundingClientRect().top - reading.y)
+      })).toBeLessThanOrEqual(3)
+
+      for (let press = 0; press < 7; press++) await page.keyboard.press(`${modifier}+-`)
+      await expect.poll(fontSize).toBe('8px')
+      await expectReadingPosition()
+      for (let press = 0; press < 5; press++) await page.keyboard.press(`${modifier}+=`)
+      await expect.poll(fontSize).toBe('13px')
+      await expectReadingPosition()
+      await expect(page.locator('.cm-content')).toBeFocused()
+      expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(selected)
+    })
+  }
+
+  test('uses the same font size floor in settings and shortcuts', async ({ page }) => {
+    await loadFixture(page)
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    const size = page.getByRole('spinbutton', { name: '字号', exact: true })
+    await expect(size).toHaveAttribute('min', '8')
+    await size.fill('5')
+    await size.press('Tab')
+    await expect(size).toHaveValue('8')
+    await page.getByRole('button', { name: '关闭设置' }).click()
+    await expect(page.locator('.cm-content')).toBeFocused()
+    await page.keyboard.press(`${modifier}+-`)
+    await expect(page.locator('.cm-editor')).toHaveCSS('font-size', '8px')
+    await page.keyboard.press(`${modifier}+0`)
+    await expect(page.locator('.cm-editor')).toHaveCSS('font-size', '13px')
+  })
+
   test('extends the last remaining block background after deleting a trailing block', async ({ page }) => {
     const created = '2026-07-03T10:00:00.000Z'
     const content = `${JSON.stringify({ formatVersion: '1.0.0', name: 'Stream' })}\n${[

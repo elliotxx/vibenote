@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { FolderOpen, X } from 'lucide-vue-next'
 import EditorPane from './components/EditorPane.vue'
 import ShortcutPanel from './components/ShortcutPanel.vue'
-import { useWorkspaceStore } from './stores/workspace'
+import { EDITOR_FONT_MAX, EDITOR_FONT_MIN, useWorkspaceStore } from './stores/workspace'
 
 const store = useWorkspaceStore()
 const showSettings = ref(false)
@@ -31,6 +31,12 @@ function onSettingsKeydown(event: KeyboardEvent) {
   event.preventDefault()
   event.stopPropagation()
   closeSettings()
+}
+
+function onEditorFontSizeChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  store.setEditorFontSize(input.valueAsNumber)
+  input.value = String(store.settings.fontSize)
 }
 
 onMounted(() => window.addEventListener('keydown', onSettingsKeydown, true))
@@ -273,11 +279,11 @@ async function uninstallAgentCli() {
             <label>
               字号
               <input
-                v-model.number="store.settings.fontSize"
+                :value="store.settings.fontSize"
                 type="number"
-                min="11"
-                max="48"
-                @change="store.saveSettings"
+                :min="EDITOR_FONT_MIN"
+                :max="EDITOR_FONT_MAX"
+                @change="onEditorFontSizeChange"
               />
             </label>
           </section>
