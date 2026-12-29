@@ -1,0 +1,21 @@
+src/style.css
+  s_6b4caf34963105::t_3cda409c46e0a3 1163
+tests/e2e/editor-shortcuts.spec.ts
+  s_6b4caf34963105::t_ae02c4eb3e8422 951,986
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "3e321dd9e12ba9884a038761f7ee07dfe0d297b0",
+  "prompts": {},
+  "sessions": {
+    "s_6b4caf34963105": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bc6e-2db6-7011-8ff7-e3f9fce2c086",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    }
+  }
+}
