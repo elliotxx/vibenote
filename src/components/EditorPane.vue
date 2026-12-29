@@ -299,6 +299,12 @@ let unsubscribeEditorCommand: (() => void) | null = null
 let unsubscribeQuitFlush: (() => void) | null = null
 let editorBufferPath: string | null = null
 const pendingImagePastes = new Set<{ selection: EditorSelection; target: EditorSelection }>()
+const FONT_ZOOM_BURST_MS = 180
+let zoomReadingPosition: {
+  document: EditorState['doc']
+  snapshot: ReturnType<EditorView['scrollSnapshot']>
+  updatedAt: number
+} | null = null
 const AI_POPOVER_MIN_WIDTH = 560
 const AI_POPOVER_MIN_HEIGHT = 260
 const AI_POPOVER_WIDTH_FACTOR = 34
@@ -515,7 +521,7 @@ function applyEditorViewSettings(editor: EditorView | null) {
   const previousFontSize = editor.dom.style.getPropertyValue('--editor-font-size')
   const fontSize = `${store.settings.fontSize}px`
   const readingPosition = previousFontSize && previousFontSize !== fontSize
-    ? editor.scrollSnapshot()
+    ? captureZoomReadingPosition(editor)
     : null
   editor.dom.style.setProperty('--editor-font-size', fontSize)
   editorHost.value?.style.setProperty('--editor-font-size', fontSize)
@@ -537,6 +543,21 @@ function applyEditorViewSettings(editor: EditorView | null) {
   window.requestAnimationFrame(() => {
     if (editor === view) editor.requestMeasure()
   })
+}
+
+function captureZoomReadingPosition(editor: EditorView) {
+  const now = performance.now()
+  // Successive key presses can arrive before CodeMirror has measured the new layout.
+  const snapshot = zoomReadingPosition?.document === editor.state.doc
+    && now - zoomReadingPosition.updatedAt < FONT_ZOOM_BURST_MS
+    ? zoomReadingPosition.snapshot
+    : editor.scrollSnapshot()
+  zoomReadingPosition = { document: editor.state.doc, snapshot, updatedAt: now }
+  return snapshot
+}
+
+function clearZoomReadingPosition() {
+  zoomReadingPosition = null
 }
 
 const selectionRightFill = ViewPlugin.fromClass(class {
@@ -2389,6 +2410,10 @@ function hideBlockToolbar() {
 }
 
 function onEditorInteraction(event: Event) {
+  if (!(event instanceof KeyboardEvent && (
+    ['Control', 'Meta', 'Shift'].includes(event.key)
+    || ((event.ctrlKey || event.metaKey) && ['=', '+', '-', '0'].includes(event.key))
+  ))) clearZoomReadingPosition()
   if (event.target instanceof Element && event.target.closest('.cm-editor')) {
     hideBlockToolbar()
   }
@@ -3585,6 +3610,7 @@ function onGotoLine(event: CustomEvent<SearchResult>) {
       @keydown.capture="onEditorInteraction"
       @beforeinput.capture="onEditorInteraction"
       @pointerdown.capture="onEditorInteraction"
+      @wheel.capture.passive="clearZoomReadingPosition"
       @mousemove.capture="onEditorHostMouseMove"
       @mouseleave="onEditorHostMouseLeave"
     >

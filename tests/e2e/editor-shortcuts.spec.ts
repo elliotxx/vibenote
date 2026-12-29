@@ -1318,14 +1318,20 @@ test.describe('editor text selection shortcuts', () => {
       })
       const anchor = page.locator('.cm-line').filter({ hasText: reading.text! })
       const fontSize = () => page.locator('.cm-editor').evaluate(element => getComputedStyle(element).fontSize)
-      const expectReadingPosition = () => expect.poll(() => anchor.evaluate(line => {
-        return Math.abs(line.getBoundingClientRect().top - line.closest('.cm-scroller')!.getBoundingClientRect().top - reading.y)
-      })).toBeLessThanOrEqual(3)
+      const expectReadingPosition = () => expect.poll(() => anchor.evaluate((line, initialY) => {
+        return Math.abs(line.getBoundingClientRect().top - line.closest('.cm-scroller')!.getBoundingClientRect().top - initialY)
+      }, reading.y)).toBeLessThanOrEqual(3)
 
       for (let press = 0; press < 7; press++) await page.keyboard.press(`${modifier}+-`)
       await expect.poll(fontSize).toBe('8px')
       await expectReadingPosition()
       for (let press = 0; press < 5; press++) await page.keyboard.press(`${modifier}+=`)
+      await expect.poll(fontSize).toBe('13px')
+      await expectReadingPosition()
+      for (let press = 0; press < 6; press++) await page.keyboard.press(`${modifier}+=`)
+      await expect.poll(fontSize).toBe('19px')
+      await expectReadingPosition()
+      for (let press = 0; press < 6; press++) await page.keyboard.press(`${modifier}+-`)
       await expect.poll(fontSize).toBe('13px')
       await expectReadingPosition()
       await expect(page.locator('.cm-content')).toBeFocused()
