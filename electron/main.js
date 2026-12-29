@@ -1290,8 +1290,8 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1120,
     height: 760,
-    minWidth: 980,
-    minHeight: 620,
+    minWidth: 420,
+    minHeight: 360,
     title: 'Vibenote',
     titleBarStyle: 'hiddenInset',
     backgroundColor: '#f5f6f8',

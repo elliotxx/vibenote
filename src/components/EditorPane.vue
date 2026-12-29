@@ -87,7 +87,7 @@ import {
   toggleBlockFold,
 } from '../editor/blockFold'
 import { activeImageLineField, richDecorations, setActiveImageLine } from '../editor/richDecorations'
-import { imagePresentation, setAllImageExpansion } from '../editor/imagePresentation'
+import { imagePointerGestures, imagePresentation, setAllImageExpansion } from '../editor/imagePresentation'
 import { markdownBlockPreview } from '../editor/markdownBlockPreview'
 import { markdownStrongPreview } from '../editor/markdownStrongPreview'
 import { readCursorAnchor, validateCursorAnchor, writeCursorAnchor } from '../editor/cursorSession'
@@ -1193,6 +1193,7 @@ function mountEditor() {
       }),
       activeImageLineField,
       imagePresentation,
+      imagePointerGestures,
       richDecorations,
       markdownStrongPreview,
       markdownBlockPreview,
@@ -2439,7 +2440,8 @@ function onEditorInteraction(event: Event) {
     ['Control', 'Meta', 'Shift'].includes(event.key)
     || ((event.ctrlKey || event.metaKey) && ['=', '+', '-', '0'].includes(event.key))
   ))) clearZoomReadingPosition()
-  if (event.target instanceof Element && event.target.closest('.cm-editor')) {
+  if (event.target instanceof Element && event.target.closest('.cm-editor')
+    && !event.target.closest('.image-frame')) {
     hideBlockToolbar()
   }
 }
