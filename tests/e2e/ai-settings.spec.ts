@@ -340,6 +340,53 @@ test.describe('AI settings', () => {
     await expect(page.getByText('- keep this list item')).toHaveCount(0)
   })
 
+  test('keeps compact suggestion content scrollable and actions keyboard-accessible', async ({ page }) => {
+    await loadFixture(page, ['Synthetic note for compact suggestion'])
+    await openSettings(page)
+    await page.getByLabel('启用 AI').check()
+    await page.getByLabel('API 密钥').fill('test-api-key-value')
+    await page.getByRole('button', { name: '保存 API 密钥' }).click()
+    await expect(page.getByText('API 密钥已本地保存并隐藏')).toBeVisible()
+    await page.getByTitle('关闭设置').click()
+    await page.evaluate(() => {
+      window.vibenote.ai.complete = async () => ({
+        ok: true,
+        message: 'Synthetic suggestion ready',
+        content: Array.from({ length: 20 }, (_, index) => `Synthetic result line ${index + 1}`).join('\n'),
+      })
+    })
+
+    await page.locator('.cm-content').click()
+    await clickBlockToolbarAction(page, 'AI 优化选区或此块表述')
+    const popover = page.getByLabel('AI 表述优化建议', { exact: true })
+    await expect(popover.getByRole('button', { name: '替换原文' })).toBeVisible()
+
+    // Linux reserves part of the 180 px native frame for its window title.
+    await page.setViewportSize({ width: 384, height: 155 })
+    await expect(popover.locator('.ai-suggestion-actions')).toHaveCSS('display', 'flex')
+    await expectInsideEditor(page, '.ai-suggestion-popover')
+    const content = popover.getByRole('region', { name: '建议内容' })
+    const close = popover.getByRole('button', { name: '关闭建议' })
+    await close.focus()
+    await page.keyboard.press('Tab')
+    await expect(content).toBeFocused()
+    await page.keyboard.press('PageDown')
+    await expect.poll(() => content.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+
+    for (const name of ['回到原文', '替换原文', '插入新块', '复制']) {
+      const button = popover.getByRole('button', { name, exact: true })
+      await button.click({ trial: true })
+      await page.keyboard.press('Tab')
+      await expect(button).toBeFocused()
+    }
+
+    await page.setViewportSize({ width: 1120, height: 760 })
+    await expect(popover.locator('.ai-suggestion-actions')).toHaveCSS('display', 'grid')
+    await expectInsideEditor(page, '.ai-suggestion-popover')
+    await popover.getByRole('button', { name: '替换原文' }).press('Enter')
+    await expect(page.locator('.cm-content')).toContainText('Synthetic result line 20')
+  })
+
   test('keeps an AI suggestion compact while generation is pending', async ({ page }) => {
     await page.clock.install()
     await loadFixture(page, ['rough sentence'])

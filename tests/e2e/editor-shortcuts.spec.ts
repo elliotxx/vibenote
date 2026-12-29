@@ -948,7 +948,7 @@ test.describe('editor text selection shortcuts', () => {
       const { width, height } = image.getBoundingClientRect()
       return [width, height]
     })
-    await expect.poll(size).toEqual([120, 80])
+    await expect.poll(size).toEqual([96, 64])
 
     await hoverEditorTopRight(page)
     await expect(expandAll).toBeVisible()
@@ -983,7 +983,7 @@ test.describe('editor text selection shortcuts', () => {
     await expect(first).toHaveCount(0)
     await page.mouse.wheel(0, -1600)
     await expect.poll(scrollTop).toBeLessThan(25)
-    await expect.poll(size).toEqual([120, 80])
+    await expect.poll(size).toEqual([96, 64])
     const returnedTop = await scrollTop()
     await page.waitForTimeout(200)
     expect(await scrollTop()).toBe(returnedTop)

@@ -291,6 +291,7 @@ let aiElapsedTimer: number | null = null
 let blockToolbarFrame: number | null = null
 const blockToolbarPointerActive = ref(false)
 let editorScrollElement: HTMLElement | null = null
+let editorHostResizeObserver: ResizeObserver | null = null
 let scrollJumpHideTimer: number | null = null
 let scrollJumpFrame: number | null = null
 let lastEditorScrollTop = 0
@@ -310,6 +311,7 @@ const AI_POPOVER_MIN_HEIGHT = 260
 const AI_POPOVER_WIDTH_FACTOR = 34
 const AI_POPOVER_HEIGHT_FACTOR = 22
 const AI_POPOVER_MIN_MARGIN = 12
+const AI_POPOVER_COMPACT_HEIGHT = 160
 const AI_LOADING_POPOVER_MIN_WIDTH = 320
 const AI_LOADING_POPOVER_MAX_WIDTH = 400
 const AI_LOADING_POPOVER_MIN_HEIGHT = 80
@@ -396,7 +398,10 @@ onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown)
   window.addEventListener('pointerdown', onBlockAiOutsidePointer, true)
   window.addEventListener('focus', onWindowFocus)
-  window.addEventListener('resize', onWindowResize)
+  if (editorHost.value) {
+    editorHostResizeObserver = new ResizeObserver(onEditorHostResize)
+    editorHostResizeObserver.observe(editorHost.value)
+  }
   window.addEventListener('beforeunload', flushSaveSync)
   window.addEventListener('pagehide', flushSaveSync)
 })
@@ -424,7 +429,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown)
   window.removeEventListener('pointerdown', onBlockAiOutsidePointer, true)
   window.removeEventListener('focus', onWindowFocus)
-  window.removeEventListener('resize', onWindowResize)
+  editorHostResizeObserver?.disconnect()
+  editorHostResizeObserver = null
   window.removeEventListener('beforeunload', flushSaveSync)
   window.removeEventListener('pagehide', flushSaveSync)
   view?.destroy()
@@ -1533,18 +1539,18 @@ function aiSuggestionFrameBounds() {
   const hostWidth = Math.max(1, hostRect?.width ?? window.innerWidth)
   const hostHeight = Math.max(1, hostRect?.height ?? window.innerHeight)
   const margin = Math.max(AI_POPOVER_MIN_MARGIN, Math.round(store.settings.fontSize * 0.7))
+  const verticalMargin = hostHeight < AI_POPOVER_COMPACT_HEIGHT ? 4 : margin
   const availableWidth = Math.max(1, hostWidth - margin * 2)
-  const availableHeight = Math.max(1, hostHeight - margin * 2)
-  const minWidth = Math.min(AI_POPOVER_MIN_WIDTH, Math.max(320, availableWidth))
-  const minHeight = Math.min(AI_POPOVER_MIN_HEIGHT, Math.max(220, availableHeight))
+  const availableHeight = Math.max(1, hostHeight - verticalMargin * 2)
   return {
     hostWidth,
     hostHeight,
     margin,
-    minWidth,
-    minHeight,
-    maxWidth: Math.max(minWidth, availableWidth),
-    maxHeight: Math.max(minHeight, availableHeight),
+    verticalMargin,
+    minWidth: Math.min(AI_POPOVER_MIN_WIDTH, availableWidth),
+    minHeight: Math.min(AI_POPOVER_MIN_HEIGHT, availableHeight),
+    maxWidth: availableWidth,
+    maxHeight: availableHeight,
   }
 }
 
@@ -1569,6 +1575,12 @@ function loadingAiSuggestionInset(bounds: ReturnType<typeof aiSuggestionFrameBou
   )
 }
 
+function loadingAiSuggestionVerticalInset(bounds: ReturnType<typeof aiSuggestionFrameBounds>) {
+  return bounds.hostHeight < AI_POPOVER_COMPACT_HEIGHT
+    ? bounds.verticalMargin
+    : loadingAiSuggestionInset(bounds)
+}
+
 function loadingAiSuggestionSize(): Pick<AiSuggestionFrame, 'width' | 'height'> {
   const bounds = aiSuggestionFrameBounds()
   const inset = loadingAiSuggestionInset(bounds)
@@ -1590,7 +1602,7 @@ function loadingAiSuggestionSize(): Pick<AiSuggestionFrame, 'width' | 'height'> 
       Math.max(AI_LOADING_POPOVER_MIN_WIDTH, Math.round(store.settings.fontSize * 22)),
     ),
     height: Math.min(
-      Math.max(1, bounds.hostHeight - inset * 2),
+      Math.max(1, bounds.hostHeight - loadingAiSuggestionVerticalInset(bounds) * 2),
       AI_LOADING_POPOVER_MAX_HEIGHT,
       Math.max(AI_LOADING_POPOVER_MIN_HEIGHT, requiredHeight),
     ),
@@ -1602,9 +1614,9 @@ function clampAiSuggestionFrame(frame: AiSuggestionFrame): AiSuggestionFrame {
   const width = Math.min(Math.max(frame.width, bounds.minWidth), bounds.maxWidth)
   const height = Math.min(Math.max(frame.height, bounds.minHeight), bounds.maxHeight)
   const minLeft = bounds.margin
-  const minTop = bounds.margin
+  const minTop = bounds.verticalMargin
   const maxLeft = Math.max(minLeft, bounds.hostWidth - width - bounds.margin)
-  const maxTop = Math.max(minTop, bounds.hostHeight - height - bounds.margin)
+  const maxTop = Math.max(minTop, bounds.hostHeight - height - bounds.verticalMargin)
   return {
     top: Math.min(Math.max(frame.top, minTop), maxTop),
     left: Math.min(Math.max(frame.left, minLeft), maxLeft),
@@ -1647,12 +1659,13 @@ function loadingAiSuggestionPosition(editor: EditorView, from: number, width: nu
 function clampLoadingAiSuggestionFrame(frame: AiSuggestionFrame): AiSuggestionFrame {
   const bounds = aiSuggestionFrameBounds()
   const inset = loadingAiSuggestionInset(bounds)
+  const verticalInset = loadingAiSuggestionVerticalInset(bounds)
   const maxWidth = Math.max(1, bounds.hostWidth - inset * 2)
-  const maxHeight = Math.max(1, bounds.hostHeight - inset * 2)
+  const maxHeight = Math.max(1, bounds.hostHeight - verticalInset * 2)
   const width = Math.min(Math.max(1, frame.width), maxWidth)
   const height = Math.min(Math.max(1, frame.height), maxHeight)
   return {
-    top: Math.min(Math.max(frame.top, inset), Math.max(inset, bounds.hostHeight - height - inset)),
+    top: Math.min(Math.max(frame.top, verticalInset), Math.max(verticalInset, bounds.hostHeight - height - verticalInset)),
     left: Math.min(Math.max(frame.left, inset), Math.max(inset, bounds.hostWidth - width - inset)),
     width,
     height,
@@ -1661,6 +1674,7 @@ function clampLoadingAiSuggestionFrame(frame: AiSuggestionFrame): AiSuggestionFr
 
 function syncAiSuggestionPositions(editor = view) {
   if (!editor || aiSuggestions.value.length === 0) return
+  const compact = (editorHost.value?.clientHeight ?? window.innerHeight) < AI_POPOVER_COMPACT_HEIGHT
   aiSuggestions.value = aiSuggestions.value.map(suggestion => {
     const anchor = aiSuggestionAnchorPosition(editor, suggestion.from)
     if (!anchor) return { ...suggestion, visible: false }
@@ -1670,11 +1684,8 @@ function syncAiSuggestionPositions(editor = view) {
       width: suggestion.width,
       height: suggestion.height,
     }
-    return {
-      ...suggestion,
-      ...frame,
-      visible: true,
-    }
+    const clampFrame = suggestion.status === 'generating' ? clampLoadingAiSuggestionFrame : clampAiSuggestionFrame
+    return { ...suggestion, ...(compact ? clampFrame(frame) : frame), visible: true }
   })
 }
 
@@ -2633,7 +2644,7 @@ function scrollEditorToBottom(remainingFrames = 3) {
   })
 }
 
-function onWindowResize() {
+function onEditorHostResize() {
   clampAiSuggestionFrames()
   scheduleBlockToolbarUpdate()
 }
@@ -3853,7 +3864,7 @@ function onGotoLine(event: CustomEvent<SearchResult>) {
         }"
         :style="{
           '--editor-font-size': `${store.settings.fontSize}px`,
-          top: `${suggestion.top}px`,
+          '--ai-popover-top': `${suggestion.top}px`,
           left: `${suggestion.left}px`,
           width: `${suggestion.width}px`,
           height: `${suggestion.height}px`,
@@ -3891,61 +3902,63 @@ function onGotoLine(event: CustomEvent<SearchResult>) {
           </span>
         </div>
         <template v-else>
-          <div v-if="suggestion.status === 'error'" class="ai-suggestion-error-state">
-            <strong>AI：{{ suggestion.message || '请求失败' }}</strong>
-            <span>请检查网络和 API 设置后重试，原文不会被修改。</span>
+          <div class="ai-suggestion-content" role="region" aria-label="建议内容" tabindex="0">
+            <div v-if="suggestion.status === 'error'" class="ai-suggestion-error-state">
+              <strong>AI：{{ suggestion.message || '请求失败' }}</strong>
+              <span>请检查网络和 API 设置后重试，原文不会被修改。</span>
+            </div>
+            <template v-else-if="suggestion.presentation === 'answer'">
+              <div class="ai-answer-body">
+                <p>{{ suggestion.content }}</p>
+              </div>
+            </template>
+            <template v-else>
+              <p v-if="suggestion.status === 'stale'" class="ai-suggestion-message stale">
+                {{ suggestion.message || '原文已经变化，请回到原文确认后再替换。' }}
+              </p>
+              <p v-if="aiSuggestionDiff(suggestion) && !aiSuggestionDiff(suggestion)?.changed" class="ai-suggestion-empty-diff">
+                AI 返回内容与原文基本一致，未检测到文字差异。
+              </p>
+              <div class="ai-suggestion-body">
+                <div class="ai-suggestion-column">
+                  <span>原文</span>
+                  <div class="ai-diff-lines" data-testid="ai-diff-source">
+                    <div
+                      v-for="line in aiSuggestionDiff(suggestion)?.sourceLines || []"
+                      :key="line.key"
+                      class="ai-diff-line"
+                      :class="{ changed: line.changed }"
+                    >
+                      <span
+                        v-for="(segment, index) in line.segments"
+                        :key="index"
+                        class="ai-diff-segment"
+                        :class="{ removed: segment.changed }"
+                      >{{ segment.text }}</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="ai-suggestion-column suggestion">
+                  <span>优化后</span>
+                  <div class="ai-diff-lines" data-testid="ai-diff-target">
+                    <div
+                      v-for="line in aiSuggestionDiff(suggestion)?.targetLines || []"
+                      :key="line.key"
+                      class="ai-diff-line"
+                      :class="{ changed: line.changed }"
+                    >
+                      <span
+                        v-for="(segment, index) in line.segments"
+                        :key="index"
+                        class="ai-diff-segment"
+                        :class="{ added: segment.changed }"
+                      >{{ segment.text }}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </template>
           </div>
-          <template v-else-if="suggestion.presentation === 'answer'">
-            <div class="ai-answer-body">
-              <p>{{ suggestion.content }}</p>
-            </div>
-          </template>
-          <template v-else>
-            <p v-if="suggestion.status === 'stale'" class="ai-suggestion-message stale">
-              {{ suggestion.message || '原文已经变化，请回到原文确认后再替换。' }}
-            </p>
-            <p v-if="aiSuggestionDiff(suggestion) && !aiSuggestionDiff(suggestion)?.changed" class="ai-suggestion-empty-diff">
-              AI 返回内容与原文基本一致，未检测到文字差异。
-            </p>
-            <div class="ai-suggestion-body">
-            <div class="ai-suggestion-column">
-              <span>原文</span>
-              <div class="ai-diff-lines" data-testid="ai-diff-source">
-                <div
-                  v-for="line in aiSuggestionDiff(suggestion)?.sourceLines || []"
-                  :key="line.key"
-                  class="ai-diff-line"
-                  :class="{ changed: line.changed }"
-                >
-                  <span
-                    v-for="(segment, index) in line.segments"
-                    :key="index"
-                    class="ai-diff-segment"
-                    :class="{ removed: segment.changed }"
-                  >{{ segment.text }}</span>
-                </div>
-              </div>
-            </div>
-            <div class="ai-suggestion-column suggestion">
-              <span>优化后</span>
-              <div class="ai-diff-lines" data-testid="ai-diff-target">
-                <div
-                  v-for="line in aiSuggestionDiff(suggestion)?.targetLines || []"
-                  :key="line.key"
-                  class="ai-diff-line"
-                  :class="{ changed: line.changed }"
-                >
-                  <span
-                    v-for="(segment, index) in line.segments"
-                    :key="index"
-                    class="ai-diff-segment"
-                    :class="{ added: segment.changed }"
-                  >{{ segment.text }}</span>
-                </div>
-              </div>
-            </div>
-            </div>
-          </template>
           <footer class="ai-suggestion-actions" :class="`is-${suggestion.status}`">
             <span class="ai-suggestion-status">{{ suggestion.message || (suggestion.status === 'ready' ? '已生成建议' : '等待中') }}</span>
             <button
