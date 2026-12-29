@@ -1160,7 +1160,7 @@ select:focus {
 .image-frame {
   display: inline-block;
   position: relative;
-  width: min(100%, var(--image-display-width, 120px));
+  width: min(100%, var(--image-display-width, 96px));
   aspect-ratio: var(--image-display-ratio, 3 / 2);
   margin: 6px 0;
   vertical-align: top;
