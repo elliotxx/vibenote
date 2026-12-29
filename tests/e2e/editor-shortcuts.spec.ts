@@ -1282,6 +1282,7 @@ test.describe('editor text selection shortcuts', () => {
 
   for (const language of ['text', 'markdown']) {
     test(`preserves the reading position during font zoom in long ${language} notes`, async ({ page }) => {
+      await page.setViewportSize({ width: language === 'markdown' ? 390 : 1020, height: 698 })
       const paragraph = 'Synthetic wrapped text to measure the vertical position of the reading anchor. '.repeat(3)
       const content = [
         JSON.stringify({ formatVersion: '1.0.0', name: 'Zoom' }),
@@ -1299,6 +1300,13 @@ test.describe('editor text selection shortcuts', () => {
       }
       await loadFixture(page, content.join('\n'))
       const scroller = page.locator('.cm-scroller')
+      if (language === 'markdown') {
+        await page.locator('.cm-content').focus()
+        await page.keyboard.press('F6')
+        await expect(page.getByRole('button', { name: '全部展开', exact: true })).toBeFocused()
+        await page.keyboard.press('Enter')
+        await page.keyboard.press('Escape')
+      }
       await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
       await expect(page.getByText('Selection at the end of the fixture')).toBeVisible()
       await clickLine(page, 'Selection at the end of the fixture')
@@ -1306,21 +1314,55 @@ test.describe('editor text selection shortcuts', () => {
       const selected = await page.evaluate(() => window.getSelection()?.toString())
 
       const top = await scroller.evaluate(element => element.scrollTop)
+      const viewport = (await scroller.boundingBox())!
+      await page.mouse.move(viewport.x + 82, viewport.y + 128)
       await page.mouse.wheel(0, -2700)
       await expect.poll(() => scroller.evaluate(element => element.scrollTop)).toBeLessThan(top - 2600)
+      const wheelDelta = await scroller.evaluate(element => {
+        const top = element.getBoundingClientRect().top
+        const next = Array.from(element.querySelectorAll('.cm-line')).find(line => {
+          const rect = line.getBoundingClientRect()
+          return line.textContent?.startsWith('Paragraph ') && rect.top >= top
+        })!
+        return next.getBoundingClientRect().top - top + 19
+      })
+      await page.mouse.wheel(0, wheelDelta)
+      await expect.poll(() => scroller.evaluate(element => {
+        const top = element.getBoundingClientRect().top
+        return Array.from(element.querySelectorAll('.cm-line')).some(line => {
+          const rect = line.getBoundingClientRect()
+          return line.textContent?.startsWith('Paragraph ') && rect.top < top - 16 && rect.bottom > top + 12
+        })
+      })).toBe(true)
       const reading = await scroller.evaluate(element => {
         const top = element.getBoundingClientRect().top
-        const line = Array.from(element.querySelectorAll('.cm-line')).find(line => {
-          const rect = line.getBoundingClientRect()
-          return rect.top <= top + 8 && rect.bottom > top + 8
-        })!
-        return { text: line.textContent, y: line.getBoundingClientRect().top - top }
+        const content = element.querySelector('.cm-content')!.getBoundingClientRect()
+        const caret = document.caretRangeFromPoint(content.left + 11, top + 9)!
+        const line = caret.startContainer.parentElement!.closest('.cm-line')!
+        const before = document.createRange()
+        before.selectNodeContents(line)
+        before.setEnd(caret.startContainer, caret.startOffset)
+        const offset = before.toString().length
+        return { text: line.textContent!, offset, y: caret.getBoundingClientRect().top - top }
       })
-      const anchor = page.locator('.cm-line').filter({ hasText: reading.text! })
+      expect(reading.offset).toBeGreaterThan(0)
+      const anchor = page.locator('.cm-line').filter({ hasText: reading.text })
       const fontSize = () => page.locator('.cm-editor').evaluate(element => getComputedStyle(element).fontSize)
-      const expectReadingPosition = () => expect.poll(() => anchor.evaluate((line, initialY) => {
-        return Math.abs(line.getBoundingClientRect().top - line.closest('.cm-scroller')!.getBoundingClientRect().top - initialY)
-      }, reading.y)).toBeLessThanOrEqual(3)
+      const expectReadingPosition = () => expect.poll(() => anchor.evaluate((line, initial) => {
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+        let offset = initial.offset
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const length = node.textContent?.length ?? 0
+          if (offset < length) {
+            const range = document.createRange()
+            range.setStart(node, offset)
+            range.setEnd(node, offset + 1)
+            return Math.abs(range.getBoundingClientRect().top - line.closest('.cm-scroller')!.getBoundingClientRect().top - initial.y)
+          }
+          offset -= length
+        }
+        return Infinity
+      }, reading)).toBeLessThanOrEqual(3)
 
       for (let press = 0; press < 7; press++) await page.keyboard.press(`${modifier}+-`)
       await expect.poll(fontSize).toBe('8px')

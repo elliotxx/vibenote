@@ -299,11 +299,11 @@ let unsubscribeEditorCommand: (() => void) | null = null
 let unsubscribeQuitFlush: (() => void) | null = null
 let editorBufferPath: string | null = null
 const pendingImagePastes = new Set<{ selection: EditorSelection; target: EditorSelection }>()
-const FONT_ZOOM_BURST_MS = 180
 let zoomReadingPosition: {
   document: EditorState['doc']
-  snapshot: ReturnType<EditorView['scrollSnapshot']>
-  updatedAt: number
+  position: number
+  side: -1 | 1
+  offset: number
 } | null = null
 const AI_POPOVER_MIN_WIDTH = 560
 const AI_POPOVER_MIN_HEIGHT = 260
@@ -546,14 +546,31 @@ function applyEditorViewSettings(editor: EditorView | null) {
 }
 
 function captureZoomReadingPosition(editor: EditorView) {
-  const now = performance.now()
-  // Successive key presses can arrive before CodeMirror has measured the new layout.
-  const snapshot = zoomReadingPosition?.document === editor.state.doc
-    && now - zoomReadingPosition.updatedAt < FONT_ZOOM_BURST_MS
-    ? zoomReadingPosition.snapshot
-    : editor.scrollSnapshot()
-  zoomReadingPosition = { document: editor.state.doc, snapshot, updatedAt: now }
-  return snapshot
+  const viewport = editor.scrollDOM.getBoundingClientRect()
+  let anchor = zoomReadingPosition
+  // Reading coordinates flushes a pending CodeMirror measurement. Keep the
+  // same character even across separate zoom bursts while it is still aligned.
+  const previousRect = anchor?.document === editor.state.doc
+    ? editor.coordsAtPos(anchor.position, anchor.side)
+    : null
+  if (!anchor || !previousRect || Math.abs(previousRect.top - viewport.top - anchor.offset) > 2) {
+    const sampleY = viewport.top + 9
+    const content = editor.contentDOM.getBoundingClientRect()
+    const point = editor.posAndSideAtCoords({ x: Math.max(content.left, viewport.left) + 1, y: sampleY })
+    const rect = point && editor.coordsAtPos(point.pos, point.assoc)
+    if (!point || !rect || rect.bottom <= viewport.top || rect.top > sampleY) {
+      // When the top of the viewport is occupied by a widget, retain its block offset.
+      clearZoomReadingPosition()
+      return editor.scrollSnapshot()
+    }
+    anchor = { document: editor.state.doc, position: point.pos, side: point.assoc, offset: rect.top - viewport.top }
+  }
+  zoomReadingPosition = anchor
+  return EditorView.scrollIntoView(EditorSelection.cursor(anchor.position, anchor.side), {
+    y: 'start',
+    yMargin: anchor.offset,
+    xMargin: 0,
+  })
 }
 
 function clearZoomReadingPosition() {
