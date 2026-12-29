@@ -143,6 +143,7 @@ interface Window {
       search(query: string): Promise<SearchResult[]>
     }
     image: {
+      showContextMenu?(x: number, y: number): void
       save(payload: {
         mime: string
         data: ArrayBuffer

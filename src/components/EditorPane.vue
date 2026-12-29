@@ -30,6 +30,8 @@ import {
   Eye,
   FilePlus2,
   Keyboard,
+  Maximize2,
+  Minimize2,
   ListTodo,
   Map as MapIcon,
   Pencil,
@@ -85,7 +87,7 @@ import {
   toggleBlockFold,
 } from '../editor/blockFold'
 import { activeImageLineField, richDecorations, setActiveImageLine } from '../editor/richDecorations'
-import { isPreviewableImageUrl } from '../editor/imagePreview'
+import { imagePresentation, setAllImageExpansion } from '../editor/imagePresentation'
 import { markdownBlockPreview } from '../editor/markdownBlockPreview'
 import { markdownStrongPreview } from '../editor/markdownStrongPreview'
 import { readCursorAnchor, validateCursorAnchor, writeCursorAnchor } from '../editor/cursorSession'
@@ -97,7 +99,7 @@ import {
   type EditorSearchScope,
 } from '../editor/search'
 import { selectionMatchHighlighter } from '../editor/selectionMatches'
-import { useWorkspaceStore } from '../stores/workspace'
+import { EDITOR_FONT_DEFAULT, useWorkspaceStore } from '../stores/workspace'
 import HoverMinimap from './HoverMinimap.vue'
 
 const store = useWorkspaceStore()
@@ -108,6 +110,10 @@ const emit = defineEmits<{
 }>()
 const editorHost = ref<HTMLElement | null>(null)
 const editorMount = ref<HTMLElement | null>(null)
+const imageToggleButton = ref<HTMLButtonElement | null>(null)
+const imageCount = ref(0)
+const allImagesExpanded = ref(false)
+const imageToggleLabel = computed(() => allImagesExpanded.value ? '全部缩略图' : '全部展开')
 const languageSelect = ref<HTMLSelectElement | null>(null)
 const currentBlock = ref<ScratchBlock | null>(null)
 const currentMarkdownMode = ref<MarkdownBlockMode>('live')
@@ -292,9 +298,13 @@ let lastEditorScrollTime = 0
 let unsubscribeEditorCommand: (() => void) | null = null
 let unsubscribeQuitFlush: (() => void) | null = null
 let editorBufferPath: string | null = null
-const EDITOR_FONT_MIN = 11
-const EDITOR_FONT_MAX = 48
-const EDITOR_FONT_DEFAULT = 13
+const pendingImagePastes = new Set<{ selection: EditorSelection; target: EditorSelection }>()
+let zoomReadingPosition: {
+  document: EditorState['doc']
+  position: number
+  side: -1 | 1
+  offset: number
+} | null = null
 const AI_POPOVER_MIN_WIDTH = 560
 const AI_POPOVER_MIN_HEIGHT = 260
 const AI_POPOVER_WIDTH_FACTOR = 34
@@ -392,6 +402,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  pendingImagePastes.clear()
   flushSaveSync()
   if (aiStatusTimer) window.clearTimeout(aiStatusTimer)
   if (aiElapsedTimer !== null) {
@@ -507,6 +518,14 @@ function priorityLineEmphasisExtensions() {
 
 function applyEditorViewSettings(editor: EditorView | null) {
   if (!editor) return
+  const previousFontSize = editor.dom.style.getPropertyValue('--editor-font-size')
+  const fontSize = `${store.settings.fontSize}px`
+  const readingPosition = previousFontSize && previousFontSize !== fontSize
+    ? captureZoomReadingPosition(editor)
+    : null
+  const zoomAnchor = readingPosition ? zoomReadingPosition : null
+  editor.dom.style.setProperty('--editor-font-size', fontSize)
+  editorHost.value?.style.setProperty('--editor-font-size', fontSize)
   const tabSize = Math.min(8, Math.max(2, Math.trunc(store.settings.tabSize || 4)))
   editor.dispatch({
     effects: [
@@ -517,15 +536,53 @@ function applyEditorViewSettings(editor: EditorView | null) {
       priorityLineEmphasisCompartment.reconfigure(
         priorityLineEmphasisExtensions(),
       ),
+      ...(readingPosition ? [readingPosition] : []),
     ],
   })
-  editor.dom.style.setProperty('--editor-font-size', `${store.settings.fontSize}px`)
-  editorHost.value?.style.setProperty('--editor-font-size', `${store.settings.fontSize}px`)
   editor.dom.classList.toggle('dark-editor', store.settings.theme === 'dark')
   editor.requestMeasure()
   window.requestAnimationFrame(() => {
-    if (editor === view) editor.requestMeasure()
+    if (editor !== view) return
+    editor.requestMeasure()
+    if (!zoomAnchor || zoomReadingPosition !== zoomAnchor || zoomAnchor.document !== editor.state.doc) return
+    // Widget heights and viewport anchoring may settle after the initial zoom scroll.
+    const rect = editor.coordsAtPos(zoomAnchor.position, zoomAnchor.side)
+    if (!rect) return
+    const delta = rect.top - editor.scrollDOM.getBoundingClientRect().top - zoomAnchor.offset
+    if (Math.abs(delta) > 1) editor.scrollDOM.scrollTop += delta
   })
+}
+
+function captureZoomReadingPosition(editor: EditorView) {
+  const viewport = editor.scrollDOM.getBoundingClientRect()
+  let anchor = zoomReadingPosition
+  // Reading coordinates flushes a pending CodeMirror measurement. Keep the
+  // same character even across separate zoom bursts while it is still aligned.
+  const previousRect = anchor?.document === editor.state.doc
+    ? editor.coordsAtPos(anchor.position, anchor.side)
+    : null
+  if (!anchor || !previousRect || Math.abs(previousRect.top - viewport.top - anchor.offset) > 2) {
+    const sampleY = viewport.top + 9
+    const content = editor.contentDOM.getBoundingClientRect()
+    const point = editor.posAndSideAtCoords({ x: Math.max(content.left, viewport.left) + 1, y: sampleY })
+    const rect = point && editor.coordsAtPos(point.pos, point.assoc)
+    if (!point || !rect || rect.bottom <= viewport.top || rect.top > sampleY) {
+      // When the top of the viewport is occupied by a widget, retain its block offset.
+      clearZoomReadingPosition()
+      return editor.scrollSnapshot()
+    }
+    anchor = { document: editor.state.doc, position: point.pos, side: point.assoc, offset: rect.top - viewport.top }
+  }
+  zoomReadingPosition = anchor
+  return EditorView.scrollIntoView(EditorSelection.cursor(anchor.position, anchor.side), {
+    y: 'start',
+    yMargin: anchor.offset,
+    xMargin: 0,
+  })
+}
+
+function clearZoomReadingPosition() {
+  zoomReadingPosition = null
 }
 
 const selectionRightFill = ViewPlugin.fromClass(class {
@@ -898,6 +955,7 @@ async function onExternalBufferChanged(event: Event) {
     await store.openBuffer(editorBufferPath)
     const refreshed = loadNote(store.currentContent)
     applyingExternalReload = true
+    pendingImagePastes.clear()
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: refreshed.content },
       annotations: internalBlockEdit.of(true),
@@ -910,6 +968,61 @@ async function onExternalBufferChanged(event: Event) {
     setAiStatus(`外部更新加载失败：${error instanceof Error ? error.message : '无法读取文件'}`)
   } finally {
     applyingExternalReload = false
+  }
+}
+
+function syncImageExpansion(editor: EditorView) {
+  const { images } = editor.state.field(imagePresentation)
+  imageCount.value = images.size
+  allImagesExpanded.value = images.size > 0 && Array.from(images.values()).every(image => image.expanded)
+}
+
+function toggleAllImages() {
+  view?.dispatch({ effects: setAllImageExpansion.of(!allImagesExpanded.value) })
+}
+
+function focusImageToggle(editor: EditorView) {
+  if (!imageCount.value || searchVisible.value) return false
+  updateBlockToolbar(editor, true)
+  if (!blockToolbar.value.visible) return false
+  void nextTick(() => imageToggleButton.value?.focus({ preventScroll: true }))
+  return true
+}
+
+async function pasteImage(editor: EditorView, file: File) {
+  const documentPath = store.currentPath
+  const storageMode = store.settings.imageStorage
+  const scrollTop = editor.scrollDOM.scrollTop
+  const selection = editor.state.selection
+  const active = activeImageLineRange(editor)
+  const target = active
+    ? EditorSelection.create([EditorSelection.range(active.from, active.to)])
+    : selection
+  const pending = { selection, target }
+  const isCurrent = () => pendingImagePastes.has(pending) && view === editor && store.currentPath === documentPath
+  pendingImagePastes.add(pending)
+  try {
+    const data = await file.arrayBuffer()
+    if (!isCurrent()) return
+    const imagePath = await window.vibenote.image.save({ mime: file.type, data, documentPath, storageMode })
+    if (!isCurrent()) return
+    const markdown = `![image](<${imagePath}>)`
+    const changes = editor.state.changes(pending.target.ranges.map(({ from, to }) => ({ from, to, insert: markdown })))
+    const followCaret = editor.state.selection.eq(pending.selection)
+    editor.dispatch({
+      changes,
+      ...(followCaret ? {
+        selection: EditorSelection.cursor(changes.mapPos(pending.target.main.to, 1)),
+        effects: setActiveImageLine.of(null),
+        scrollIntoView: editor.hasFocus && editor.scrollDOM.scrollTop === scrollTop,
+      } : {}),
+      annotations: internalBlockEdit.of(true),
+      userEvent: 'input.paste',
+    })
+  } catch {
+    if (isCurrent()) setAiStatus('图片粘贴失败', true)
+  } finally {
+    pendingImagePastes.delete(pending)
   }
 }
 
@@ -974,6 +1087,7 @@ function mountEditor() {
         { key: 'Mod-ArrowUp', run: moveToPreviousBlock },
         { key: 'Mod-ArrowDown', run: moveToNextBlock },
         { key: 'Mod-l', run: focusLanguageSelector },
+        { key: 'F6', run: focusImageToggle },
         { key: 'Shift-Alt-f', run: formatBlockFromKeymap },
         { key: 'Mod-b', run: editor => wrapMarkdownSelection(editor, '**', '**', 'bold') },
         { key: 'Mod-i', run: editor => wrapMarkdownSelection(editor, '*', '*', 'italic') },
@@ -1078,6 +1192,7 @@ function mountEditor() {
         return { class: lastIndex % 2 === 0 ? 'last-block-even' : 'last-block-odd' }
       }),
       activeImageLineField,
+      imagePresentation,
       richDecorations,
       markdownStrongPreview,
       markdownBlockPreview,
@@ -1120,27 +1235,7 @@ function mountEditor() {
           }
           event.preventDefault()
           const file = image.getAsFile()
-          if (!file) return true
-          file.arrayBuffer().then(async data => {
-            const imagePath = await window.vibenote.image.save({
-              mime: file.type,
-              data,
-              documentPath: store.currentPath,
-              storageMode: store.settings.imageStorage,
-            })
-            const markdown = `![image](<${imagePath}>)`
-            const target = activeImageLineRange(view)
-            view.dispatch({
-              changes: target
-                ? { from: target.from, to: target.to, insert: markdown }
-                : view.state.replaceSelection(markdown).changes,
-              selection: EditorSelection.cursor((target?.from ?? view.state.selection.main.from) + markdown.length),
-              effects: setActiveImageLine.of(null),
-              annotations: internalBlockEdit.of(true),
-              userEvent: 'input.paste',
-            })
-            scheduleSave()
-          })
+          if (file) void pasteImage(view, file)
           return true
         },
       }),
@@ -1153,11 +1248,27 @@ function mountEditor() {
         )
         if (update.docChanged || foldChanged) syncFoldMetadata(update.view)
         if (update.docChanged) {
+          for (const pending of pendingImagePastes) {
+            let targetRemoved = false
+            update.changes.iterChangedRanges((from, to) => {
+              if (from === to) return
+              targetRemoved ||= pending.target.ranges.some(range => range.empty
+                ? from < range.from && to > range.to
+                : from <= range.from && to >= range.to)
+            })
+            if (targetRemoved) {
+              pendingImagePastes.delete(pending)
+              continue
+            }
+            pending.selection = pending.selection.map(update.changes)
+            pending.target = pending.target.map(update.changes)
+          }
           mapAiSuggestionRanges(update)
           if (!applyingExternalReload) scheduleSave()
           scheduleSearchRefresh()
         }
         if (foldChanged && !applyingExternalReload) scheduleSave()
+        if (update.startState.field(imagePresentation) !== update.state.field(imagePresentation)) syncImageExpansion(update.view)
         if (update.docChanged || update.selectionSet || update.focusChanged || update.viewportChanged || previewChanged || foldChanged) {
           clearImageEditWhenSelectionLeaves(update.view)
           updateImageFocusClass(update.view)
@@ -1190,6 +1301,7 @@ function mountEditor() {
   applyEditorViewSettings(view)
   restoreCursorOrMoveToEditableContent(view)
   restorePersistedBlockFolds(view)
+  syncImageExpansion(view)
   updateImageFocusClass(view)
   updateStatus(view)
   scheduleBlockToolbarUpdate(view)
@@ -2050,17 +2162,8 @@ function visibleContentLines(editor: EditorView) {
 
 function imageLinesInBlock(editor: EditorView, block: ScratchBlock) {
   if (isMarkdownSource(editor.state, block)) return []
-  const content = editor.state.doc.sliceString(block.content.from, block.content.to)
-  const imagePattern = /!\[[^\]]*]\((<([^>]+)>|([^)]+))\)/g
-  const lines: Array<{ from: number, to: number, edit: boolean, cursor?: 'left' | 'right' }> = []
-  for (const match of content.matchAll(imagePattern)) {
-    const imageUrl = (match[2] || match[3] || '').trim()
-    if (!isPreviewableImageUrl(imageUrl)) continue
-    const from = block.content.from + match.index!
-    const to = from + match[0].length
-    lines.push({ from, to, edit: false })
-  }
-  return lines
+  const images = editor.state.field(imagePresentation).liveByBlock.get(block.content.from) || []
+  return images.map(({ from, to }) => ({ from, to, edit: false }))
 }
 
 function adjacentVisibleLinePosition(editor: EditorView, activeImageLine: { from: number, to: number }, direction: 'left' | 'right') {
@@ -2283,15 +2386,14 @@ function updateAiQuickActions(editor: EditorView | null) {
   }
 }
 
-function updateBlockToolbar(editor: EditorView | null) {
+function updateBlockToolbar(editor: EditorView | null, revealForKeyboard = false) {
   const toolbarFocused = Boolean(document.activeElement?.closest('.block-toolbar'))
-  const shouldReveal = blockToolbarPointerActive.value || blockAiMenuOpen.value || toolbarFocused
+  const shouldReveal = revealForKeyboard || blockToolbarPointerActive.value || blockAiMenuOpen.value || toolbarFocused
   if (
     !editor
     || !editorHost.value
     || !shouldReveal
     || (minimapActive.value && !blockAiMenuOpen.value)
-    || (!editor.hasFocus && !blockToolbarPointerActive.value && !blockAiMenuOpen.value && !toolbarFocused)
   ) {
     blockToolbar.value = { ...blockToolbar.value, visible: false }
     return
@@ -2320,7 +2422,7 @@ function updateBlockToolbar(editor: EditorView | null) {
 
 function onEditorScroll() {
   if (blockAiMenuOpen.value) closeBlockAiMenu()
-  hideBlockToolbar()
+  if (!imageToggleButton.value || document.activeElement !== imageToggleButton.value) hideBlockToolbar()
   updateScrollJump()
   syncAiSuggestionPositions()
   scheduleBlockToolbarUpdate()
@@ -2333,6 +2435,10 @@ function hideBlockToolbar() {
 }
 
 function onEditorInteraction(event: Event) {
+  if (!(event instanceof KeyboardEvent && (
+    ['Control', 'Meta', 'Shift'].includes(event.key)
+    || ((event.ctrlKey || event.metaKey) && ['=', '+', '-', '0'].includes(event.key))
+  ))) clearZoomReadingPosition()
   if (event.target instanceof Element && event.target.closest('.cm-editor')) {
     hideBlockToolbar()
   }
@@ -3261,14 +3367,12 @@ function runEditorCommand(command: EditorCommand, editor: EditorView) {
 }
 
 function adjustEditorFontSize(delta: number) {
-  store.settings.fontSize = Math.min(EDITOR_FONT_MAX, Math.max(EDITOR_FONT_MIN, store.settings.fontSize + delta))
-  void store.saveSettings()
+  store.setEditorFontSize(store.settings.fontSize + delta)
   return true
 }
 
 function resetEditorFontSize() {
-  store.settings.fontSize = EDITOR_FONT_DEFAULT
-  void store.saveSettings()
+  store.setEditorFontSize(EDITOR_FONT_DEFAULT)
   return true
 }
 
@@ -3531,6 +3635,7 @@ function onGotoLine(event: CustomEvent<SearchResult>) {
       @keydown.capture="onEditorInteraction"
       @beforeinput.capture="onEditorInteraction"
       @pointerdown.capture="onEditorInteraction"
+      @wheel.capture.passive="clearZoomReadingPosition"
       @mousemove.capture="onEditorHostMouseMove"
       @mouseleave="onEditorHostMouseLeave"
     >
@@ -4059,6 +4164,22 @@ function onGotoLine(event: CustomEvent<SearchResult>) {
             <component :is="option.icon" :size="14" />
           </button>
         </div>
+        <button
+          v-if="imageCount && !searchVisible"
+          ref="imageToggleButton"
+          type="button"
+          class="block-action-button"
+          :aria-label="imageToggleLabel"
+          :data-tooltip="imageToggleLabel"
+          :title="imageToggleLabel"
+          aria-keyshortcuts="F6"
+          @mousedown.prevent
+          @click="toggleAllImages"
+          @keydown.esc.stop.prevent="focusEditorContent"
+        >
+          <Minimize2 v-if="allImagesExpanded" :size="14" aria-hidden="true" />
+          <Maximize2 v-else :size="14" aria-hidden="true" />
+        </button>
         <span class="block-toolbar-divider" aria-hidden="true"></span>
         <button
           class="block-action-button danger"

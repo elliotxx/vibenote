@@ -764,6 +764,183 @@ test.describe('editor text selection shortcuts', () => {
     await expect(page.locator('.cm-content')).not.toContainText('![image](</tmp/vibenote-e2e-image.png>)')
   })
 
+  test('keeps keyboard focus on the image through consecutive size toggles', async ({ page }) => {
+    await loadFixture(page, imageFixtureContent())
+    const image = page.getByRole('button', { name: 'image', exact: true })
+    const before = await visibleEditorText(page)
+    await image.focus()
+    await page.keyboard.press('Enter')
+    await expect(image).toHaveAttribute('aria-pressed', 'true')
+    await expect(image).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(image).toHaveAttribute('aria-pressed', 'false')
+    await expect(image).toBeFocused()
+    expect(await visibleEditorText(page)).toBe(before)
+
+    await page.keyboard.press('F2')
+    await expect(page.locator('.cm-content')).toBeFocused()
+    await expect(page.locator('.cm-line').filter({ hasText: '![image]' })).toHaveText('![image](</tmp/vibenote-e2e-image.png>)')
+  })
+
+  test('keeps image identity with nested and escaped alt, references and a shared URL', async ({ page }) => {
+    const src = 'http://127.0.0.1:3344/shared-image.png'
+    const content = [
+      JSON.stringify({ formatVersion: '1.0.0', name: 'Stream' }),
+      '---block:markdown;auto=0;created=2026-07-01T10:38:41.565Z',
+      '# Shared image example',
+      '',
+      '![Shared][photo]',
+      '',
+      `![Nested [label]](<${src}>)`,
+      '',
+      `![Escaped \\[label\\]](<${src}>)`,
+      '',
+      '`![Literal code](<' + src + '>)`',
+      '',
+      `![Shared](<${src}>)`,
+      '',
+      '![Photo][]',
+      '',
+      '![Photo]',
+      '',
+      `![Shared](<${src}>)`,
+      '',
+      `[photo]: <${src}>`,
+    ].join('\n')
+    await loadFixture(page, content)
+    const live = page.locator('.image-widget')
+    await expect(live).toHaveCount(4)
+    await expect(live.nth(0)).toHaveAttribute('aria-label', 'Nested [label]')
+    await expect(live.nth(1)).toHaveAttribute('aria-label', 'Escaped [label]')
+    await live.nth(2).click()
+    await expect(live.nth(2)).toHaveAttribute('aria-pressed', 'true')
+    const identity = await live.nth(2).getAttribute('data-image-occurrence')
+    await hoverBlockTopRight(page, 'Shared image example')
+    await page.getByRole('button', { name: '预览模式', exact: true }).click()
+    const preview = page.locator('.markdown-preview .image-frame')
+    await expect(preview).toHaveCount(7)
+    await expect.poll(() => preview.evaluateAll(images => images.map(image => image.getAttribute('aria-pressed'))))
+      .toEqual(['false', 'false', 'false', 'true', 'false', 'false', 'false'])
+
+    const inlineImage = preview.nth(3)
+    await expect(inlineImage).toHaveAttribute('data-image-occurrence', identity!)
+    await inlineImage.focus()
+    await page.keyboard.press('Space')
+    await expect(inlineImage).toHaveAttribute('aria-pressed', 'false')
+    await expect(inlineImage).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(inlineImage).toHaveAttribute('aria-pressed', 'true')
+    await expect(inlineImage).toBeFocused()
+
+    await page.locator('.markdown-preview').getByRole('heading').dblclick()
+    await expect(live.nth(2)).toHaveAttribute('aria-pressed', 'true')
+    await expect(live.last()).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('isolates preview images whose source positions are ambiguous', async ({ page }) => {
+    const src = 'http://127.0.0.1:3344/shared-image.png'
+    const cell = `![Shared](<${src}>)`
+    const content = [
+      JSON.stringify({ formatVersion: '1.0.0', name: 'Stream' }),
+      '---block:markdown;auto=0;created=2026-07-01T10:38:41.565Z',
+      '# Ambiguous image example',
+      '',
+      '| Left | Right |',
+      '| --- | --- |',
+      `| ${cell} | ${cell} |`,
+      '',
+      cell,
+    ].join('\n')
+    await loadFixture(page, content)
+    const live = page.locator('.image-widget')
+    await expect(live).toHaveCount(1)
+    await live.click()
+    await expect(live).toHaveAttribute('aria-pressed', 'true')
+    await hoverBlockTopRight(page, 'Ambiguous image example')
+    await page.getByRole('button', { name: '预览模式', exact: true }).click()
+    const preview = page.locator('.markdown-preview .image-frame')
+    await expect(preview).toHaveCount(3)
+    await expect(preview.nth(0)).toHaveAttribute('aria-pressed', 'false')
+    await expect(preview.nth(1)).toHaveAttribute('aria-pressed', 'false')
+    await expect(preview.nth(2)).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('puts image sizing in the existing toolbar and keeps it usable at narrow widths', async ({ page }) => {
+    const src = 'http://127.0.0.1:3344/toolbar-fixture.svg'
+    await page.route(src, route => route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="teal"/></svg>',
+    }))
+    const content = [
+      JSON.stringify({ formatVersion: '1.0.0', name: 'Image toolbar' }),
+      '---block:markdown;auto=0;created=2026-07-01T10:38:41.565Z',
+      '# Image toolbar',
+      '',
+      `![First](<${src}>)`,
+      '',
+      `![Second](<${src}>)`,
+      '',
+      ...Array.from({ length: 140 }, (_, index) => `Sample line ${index}`),
+    ].join('\n')
+    await loadFixture(page, content)
+    const toolbar = page.getByRole('group', { name: '当前块操作' })
+    const expandAll = toolbar.getByRole('button', { name: '全部展开', exact: true })
+    const shrinkAll = toolbar.getByRole('button', { name: '全部缩略图', exact: true })
+    const first = page.getByRole('button', { name: 'First', exact: true })
+    const second = page.getByRole('button', { name: 'Second', exact: true })
+    const size = () => first.evaluate(image => {
+      const { width, height } = image.getBoundingClientRect()
+      return [width, height]
+    })
+    await expect.poll(size).toEqual([120, 80])
+
+    await hoverEditorTopRight(page)
+    await expect(expandAll).toBeVisible()
+    await expect(page.getByRole('button', { name: '全部展开', exact: true })).toHaveCount(1)
+    await first.click()
+    await expect(first).toHaveAttribute('aria-pressed', 'true')
+    await expect(second).toHaveAttribute('aria-pressed', 'false')
+
+    await page.setViewportSize({ width: 390, height: 690 })
+    await clickLine(page, 'Image toolbar')
+    await page.keyboard.press('F6')
+    await expect(expandAll).toBeFocused()
+    const toolbarBox = (await toolbar.boundingBox())!
+    expect(toolbarBox.x).toBeGreaterThanOrEqual(0)
+    expect(toolbarBox.x + toolbarBox.width).toBeLessThanOrEqual(390)
+    await page.keyboard.press('Enter')
+    await expect(shrinkAll).toBeFocused()
+    await expect(second).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Space')
+    await expect(expandAll).toBeFocused()
+    await expect(first).toHaveAttribute('aria-pressed', 'false')
+    await expect(second).toHaveAttribute('aria-pressed', 'false')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.cm-content')).toBeFocused()
+    await expect(page.locator('.cm-line').filter({ hasText: 'Image toolbar' })).toHaveText('# Image toolbar')
+
+    const scroller = page.locator('.cm-scroller')
+    const scrollTop = () => scroller.evaluate(element => element.scrollTop)
+    await page.mouse.move(160, 300)
+    await page.mouse.wheel(0, 1600)
+    await expect.poll(scrollTop).toBeGreaterThan(1200)
+    await expect(first).toHaveCount(0)
+    await page.mouse.wheel(0, -1600)
+    await expect.poll(scrollTop).toBeLessThan(25)
+    await expect.poll(size).toEqual([120, 80])
+    const returnedTop = await scrollTop()
+    await page.waitForTimeout(200)
+    expect(await scrollTop()).toBe(returnedTop)
+
+    await first.focus()
+    await page.keyboard.press('Enter')
+    await expect(first).toHaveAttribute('aria-pressed', 'true')
+    await expect(first).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(first).toHaveAttribute('aria-pressed', 'false')
+    await expect(first).toBeFocused()
+  })
+
   test('keeps status actions visible at max editor font size', async ({ page }) => {
     await page.setViewportSize({ width: 420, height: 520 })
     await page.addInitScript(() => {
@@ -821,6 +998,7 @@ test.describe('editor text selection shortcuts', () => {
     await hoverEditorTopRight(page)
     await expect(toolbar).toBeVisible()
     await expect(toolbar.locator('.block-action-button')).toHaveCount(9)
+    await expect(toolbar.getByRole('button', { name: '全部展开', exact: true })).toHaveCount(0)
     await page.waitForTimeout(500)
     await expect(toolbar).toBeVisible()
 
@@ -1100,6 +1278,124 @@ test.describe('editor text selection shortcuts', () => {
     await page.keyboard.press(`${modifier}+0`)
     await expect.poll(editorFontSize).toBe(13)
     await expect.poll(() => page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1)
+  })
+
+  for (const language of ['text', 'markdown']) {
+    test(`preserves the reading position during font zoom in long ${language} notes`, async ({ page }) => {
+      await page.setViewportSize({ width: language === 'markdown' ? 390 : 1020, height: 698 })
+      const paragraph = 'Synthetic wrapped text to measure the vertical position of the reading anchor. '.repeat(3)
+      const content = [
+        JSON.stringify({ formatVersion: '1.0.0', name: 'Zoom' }),
+        `---block:${language};auto=0;created=2026-07-01T10:38:41.565Z`,
+        ...Array.from({ length: 260 }, (_, index) => `Paragraph ${String(index).padStart(3, '0')} ${paragraph}`),
+        'Selection at the end of the fixture',
+      ]
+      if (language === 'markdown') {
+        const image = '![Fixture](http://127.0.0.1:3344/zoom-fixture.svg)'
+        content.splice(36, 0, image, '', image, '')
+        await page.route('**/zoom-fixture.svg', route => route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="teal"/></svg>',
+        }))
+      }
+      await loadFixture(page, content.join('\n'))
+      const scroller = page.locator('.cm-scroller')
+      if (language === 'markdown') {
+        await page.locator('.cm-content').focus()
+        await page.keyboard.press('F6')
+        await expect(page.getByRole('button', { name: '全部展开', exact: true })).toBeFocused()
+        await page.keyboard.press('Enter')
+        await page.keyboard.press('Escape')
+      }
+      await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+      await expect(page.getByText('Selection at the end of the fixture')).toBeVisible()
+      await clickLine(page, 'Selection at the end of the fixture')
+      await page.keyboard.press('Shift+End')
+      const selected = await page.evaluate(() => window.getSelection()?.toString())
+
+      const top = await scroller.evaluate(element => element.scrollTop)
+      const viewport = (await scroller.boundingBox())!
+      await page.mouse.move(viewport.x + 82, viewport.y + 128)
+      await page.mouse.wheel(0, -2700)
+      await expect.poll(() => scroller.evaluate(element => element.scrollTop)).toBeLessThan(top - 2600)
+      const wheelDelta = await scroller.evaluate(element => {
+        const top = element.getBoundingClientRect().top
+        const next = Array.from(element.querySelectorAll('.cm-line')).find(line => {
+          const rect = line.getBoundingClientRect()
+          return line.textContent?.startsWith('Paragraph ') && rect.top >= top
+        })!
+        return next.getBoundingClientRect().top - top + 19
+      })
+      await page.mouse.wheel(0, wheelDelta)
+      await expect.poll(() => scroller.evaluate(element => {
+        const top = element.getBoundingClientRect().top
+        return Array.from(element.querySelectorAll('.cm-line')).some(line => {
+          const rect = line.getBoundingClientRect()
+          return line.textContent?.startsWith('Paragraph ') && rect.top < top - 16 && rect.bottom > top + 12
+        })
+      })).toBe(true)
+      const reading = await scroller.evaluate(element => {
+        const top = element.getBoundingClientRect().top
+        const content = element.querySelector('.cm-content')!.getBoundingClientRect()
+        const caret = document.caretRangeFromPoint(content.left + 11, top + 9)!
+        const line = caret.startContainer.parentElement!.closest('.cm-line')!
+        const before = document.createRange()
+        before.selectNodeContents(line)
+        before.setEnd(caret.startContainer, caret.startOffset)
+        const offset = before.toString().length
+        caret.setEnd(caret.startContainer, caret.startOffset + 1)
+        return { text: line.textContent!, offset, y: caret.getBoundingClientRect().top - top }
+      })
+      expect(reading.offset).toBeGreaterThan(0)
+      const anchor = page.locator('.cm-line').filter({ hasText: reading.text })
+      const fontSize = () => page.locator('.cm-editor').evaluate(element => getComputedStyle(element).fontSize)
+      const expectReadingPosition = () => expect.poll(() => anchor.evaluate((line, initial) => {
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
+        let offset = initial.offset
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const length = node.textContent?.length ?? 0
+          if (offset < length) {
+            const range = document.createRange()
+            range.setStart(node, offset)
+            range.setEnd(node, offset + 1)
+            return Math.abs(range.getBoundingClientRect().top - line.closest('.cm-scroller')!.getBoundingClientRect().top - initial.y)
+          }
+          offset -= length
+        }
+        return Infinity
+      }, reading)).toBeLessThanOrEqual(3)
+
+      for (let press = 0; press < 7; press++) await page.keyboard.press(`${modifier}+-`)
+      await expect.poll(fontSize).toBe('8px')
+      await expectReadingPosition()
+      for (let press = 0; press < 5; press++) await page.keyboard.press(`${modifier}+=`)
+      await expect.poll(fontSize).toBe('13px')
+      await expectReadingPosition()
+      for (let press = 0; press < 6; press++) await page.keyboard.press(`${modifier}+=`)
+      await expect.poll(fontSize).toBe('19px')
+      await expectReadingPosition()
+      for (let press = 0; press < 6; press++) await page.keyboard.press(`${modifier}+-`)
+      await expect.poll(fontSize).toBe('13px')
+      await expectReadingPosition()
+      await expect(page.locator('.cm-content')).toBeFocused()
+      expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(selected)
+    })
+  }
+
+  test('uses the same font size floor in settings and shortcuts', async ({ page }) => {
+    await loadFixture(page)
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    const size = page.getByRole('spinbutton', { name: '字号', exact: true })
+    await expect(size).toHaveAttribute('min', '8')
+    await size.fill('5')
+    await size.press('Tab')
+    await expect(size).toHaveValue('8')
+    await page.getByRole('button', { name: '关闭设置' }).click()
+    await expect(page.locator('.cm-content')).toBeFocused()
+    await page.keyboard.press(`${modifier}+-`)
+    await expect(page.locator('.cm-editor')).toHaveCSS('font-size', '8px')
+    await page.keyboard.press(`${modifier}+0`)
+    await expect(page.locator('.cm-editor')).toHaveCSS('font-size', '13px')
   })
 
   test('extends the last remaining block background after deleting a trailing block', async ({ page }) => {

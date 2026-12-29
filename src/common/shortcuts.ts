@@ -43,4 +43,5 @@ export const shortcuts: ShortcutDefinition[] = [
   { id: 'view:font-increase', group: '视图', label: '增大编辑器字号', keys: ['⌘ +'] },
   { id: 'view:font-decrease', group: '视图', label: '减小编辑器字号', keys: ['⌘ -'] },
   { id: 'view:font-reset', group: '视图', label: '重置编辑器字号', keys: ['⌘ 0'] },
+  { id: 'view:focus-image-toggle', group: '视图', label: '聚焦全部图片尺寸切换', keys: ['F6'] },
 ]
