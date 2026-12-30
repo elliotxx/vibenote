@@ -19,12 +19,12 @@ import {
   setMarkdownBlockPreview,
 } from "./blocks";
 import { imagePreviewSource } from "./imagePreview";
+import { bindImageFrame, updateImageFrame } from "./imageInteractions";
 import {
-  bindImageFrame,
   imageExpanded,
   imageMarkdown as markdown,
   imagePresentation,
-  updateImageFrame,
+  imageSize,
   type ImageOccurrence,
 } from "./imagePresentation";
 
@@ -109,7 +109,7 @@ class MarkdownBlockPreviewWidget extends WidgetType {
   private readonly tone: "even" | "odd";
   private readonly isStart: boolean;
   private readonly visualOffset: number;
-  private readonly images: readonly (ImageOccurrence & { expanded: boolean })[];
+  private readonly images: readonly (ImageOccurrence & { expanded: boolean; width: number | null })[];
 
   constructor(
     anchor: number,
@@ -117,7 +117,7 @@ class MarkdownBlockPreviewWidget extends WidgetType {
     tone: "even" | "odd",
     isStart: boolean,
     visualOffset: number,
-    images: readonly (ImageOccurrence & { expanded: boolean })[],
+    images: readonly (ImageOccurrence & { expanded: boolean; width: number | null })[],
   ) {
     super();
     this.anchor = anchor;
@@ -140,14 +140,14 @@ class MarkdownBlockPreviewWidget extends WidgetType {
 
   eq(other: MarkdownBlockPreviewWidget) {
     return this.sameBlock(other) && this.images.length === other.images.length
-      && this.images.every((image, index) => image.expanded === other.images[index].expanded);
+      && this.images.every((image, index) => image.expanded === other.images[index].expanded && image.width === other.images[index].width);
   }
 
   updateDOM(container: HTMLElement, view: EditorView, previous: MarkdownBlockPreviewWidget) {
     if (!this.sameBlock(previous)) return false;
     container.querySelectorAll<HTMLElement>(".image-frame").forEach((frame, index) => {
       const image = this.images[index];
-      if (image) updateImageFrame(frame, view, image.src, image.expanded);
+      if (image) updateImageFrame(frame, view, image, image.expanded);
     });
     return true;
   }
@@ -325,7 +325,7 @@ function buildPreviewDecorations(state: EditorState) {
       index > 0,
       preview.visualOffset,
       (state.field(imagePresentation).previewByBlock.get(block.content.from) || [])
-        .map(image => ({ ...image, expanded: imageExpanded(state, image) })),
+        .map(image => ({ ...image, expanded: imageExpanded(state, image), width: imageSize(state, image)?.width ?? null })),
     );
     if (block.content.from === block.content.to) {
       decorations.push(

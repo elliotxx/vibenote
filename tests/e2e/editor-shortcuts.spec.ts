@@ -1240,6 +1240,8 @@ test.describe('editor text selection shortcuts', () => {
       const scroller = document.querySelector<HTMLElement>('.cm-scroller')!
       return Math.round(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop)
     })).toBeLessThanOrEqual(2)
+    // The bottom jump can settle over several animation frames.
+    await expect(bottomJump).toHaveCount(0)
 
     await page.evaluate(() => {
       const scroller = document.querySelector<HTMLElement>('.cm-scroller')
@@ -1574,6 +1576,195 @@ test.describe('editor text selection shortcuts', () => {
       expect(activeLineColors.background).not.toBe(activeLineColors.evenBackground)
     }
   })
+})
+
+test.describe('image presentation', () => {
+  test.beforeEach(async ({ context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+      origin: 'http://127.0.0.1:3344',
+    })
+  })
+
+  test('remembers proportional widths by image across preview modes and reload', async ({ page }) => {
+    const src = 'http://127.0.0.1:3344/resize-fixture.svg'
+    await page.route(src, route => route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="teal"/><text x="796" y="450" font-size="16" fill="white">Detail</text></svg>',
+    }))
+    const token = `![Shared](<${src}>)`
+    const markdown = [
+      '# Width fixture',
+      '',
+      token,
+      '',
+      token,
+      '',
+      ...Array.from({ length: 240 }, (_, index) => `Synthetic reading line ${index}`),
+    ].join('\n')
+    const content = [
+      JSON.stringify({ formatVersion: '1.0.0', name: 'Stream' }),
+      '---block:markdown;auto=0;created=2026-07-01T10:38:41.565Z',
+      markdown,
+    ].join('\n')
+    await page.addInitScript(content => {
+      if (localStorage.getItem('vibenote:mock-buffers')) return
+      localStorage.setItem('vibenote:mock-buffers', JSON.stringify([
+        { path: 'stream.txt', name: 'Stream', tags: [], isScratch: true, content },
+      ]))
+    }, content)
+    await page.goto('/')
+    const frames = page.locator('.image-frame')
+    const first = frames.first()
+    const scroller = page.locator('.cm-scroller')
+    const width = async () => (await first.boundingBox())?.width
+    const edge = async () => {
+      const box = (await first.boundingBox())!
+      return { x: box.x + box.width - 3, y: box.y + box.height - 3 }
+    }
+    const changeWidth = async (delta: number) => {
+      const { x, y } = await edge()
+      await page.mouse.move(x, y)
+      await expect(first).toHaveCSS('cursor', 'ew-resize')
+      await page.mouse.down()
+      await page.mouse.move(x + delta, y, { steps: 4 })
+      const liveWidth = await width()
+      await page.mouse.up()
+      await expect(first).toHaveAttribute('aria-pressed', 'true')
+      expect(await width()).toBe(liveWidth)
+    }
+
+    await first.hover()
+    await expect(first.locator('button')).toHaveCount(0)
+    await expect.poll(width).toBe(96)
+    await first.click()
+    await expect.poll(width).toBe(520)
+    await changeWidth(90)
+    await expect.poll(width).toBe(610)
+    expect((await first.boundingBox())!.height / 610).toBeCloseTo(900 / 1600, 2)
+
+    await page.mouse.move(5, 100)
+    await scroller.evaluate(element => { element.scrollTop = 2500 })
+    await expect(first).toHaveCount(0)
+    await scroller.evaluate(element => { element.scrollTop = 0 })
+    await expect.poll(width).toBe(610)
+    const returnedTop = await scroller.evaluate(element => new Promise<number>(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.scrollTop)))))
+    expect(returnedTop).toBe(0)
+
+    await hoverBlockTopRight(page, 'Width fixture')
+    await page.getByRole('button', { name: '全部展开', exact: true }).click()
+    await expect.poll(async () => (await frames.nth(1).boundingBox())?.width).toBe(520)
+    await page.getByRole('button', { name: '全部缩略图', exact: true }).click()
+    await expect.poll(width).toBe(96)
+    await page.getByRole('button', { name: '全部展开', exact: true }).click()
+    await expect.poll(width).toBe(610)
+    await page.getByRole('button', { name: '预览模式', exact: true }).click()
+    await expect(page.locator('.markdown-preview')).toHaveCount(1)
+    await expect.poll(width).toBe(610)
+    await expect.poll(async () => (await frames.nth(1).boundingBox())?.width).toBe(520)
+    await page.locator('.markdown-preview').getByRole('heading').dblclick()
+    await expect(page.locator('.image-widget').first()).toBeVisible()
+    await expect.poll(width).toBe(610)
+
+    // Reopen the note after moving its image source ranges with a normal edit.
+    await clickLine(page, 'Width fixture')
+    await page.keyboard.press('End')
+    await page.keyboard.type(' edited')
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('vibenote:mock-buffers'))).toContain('Width fixture edited')
+    await page.reload()
+    await expect.poll(width).toBe(96)
+    await first.click()
+    await expect.poll(width).toBe(610)
+    await first.click({ button: 'right' })
+    await expect.poll(width).toBe(610)
+
+    await page.setViewportSize({ width: 384, height: 180 })
+    await expect.poll(width).toBeLessThan(384)
+    const fits = await first.evaluate(frame => {
+      const editor = frame.closest('.cm-scroller')!
+      return frame.getBoundingClientRect().right <= editor.getBoundingClientRect().right
+        && editor.scrollWidth === editor.clientWidth
+    })
+    expect(fits).toBe(true)
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await expect.poll(width).toBe(610)
+    const { x, y } = await edge()
+    await page.mouse.dblclick(x, y)
+    await expect.poll(width).toBe(520)
+    await expect(first).toHaveAttribute('aria-pressed', 'true')
+
+    await first.focus()
+    await page.keyboard.press('F2')
+    await page.keyboard.press('Shift+End')
+    await expect.poll(() => copySelection(page)).toBe(token)
+  })
+
+  test('opens and closes the image lightbox without editing or moving the viewport', async ({ page }, testInfo) => {
+    const src = 'http://127.0.0.1:3344/lightbox-fixture.svg'
+    await page.route(src, route => route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="teal"/><text x="796" y="450" font-size="16" fill="white">Detail</text></svg>',
+    }))
+    await page.setViewportSize({ width: 384, height: 180 })
+    await loadFixture(page, imageFixtureContent().replace('/tmp/vibenote-e2e-image.png', src))
+    const frame = page.locator('.image-frame')
+    const editor = page.locator('.cm-content')
+    const lightbox = page.getByRole('dialog', { name: 'image' })
+    const scroll = () => page.locator('.cm-scroller').evaluate(element => element.scrollTop)
+    await clickLine(page, 'Image note')
+    await page.keyboard.press('End')
+    await page.keyboard.press('Shift+ArrowLeft')
+    const selection = await copySelection(page)
+    const text = await visibleEditorText(page)
+
+    await frame.hover()
+    const top = await scroll()
+    await expect(frame.locator('button')).toHaveCount(0)
+    await page.keyboard.press('Space')
+    await expect(lightbox).toBeVisible()
+    await expect(editor).toBeFocused()
+    const image = lightbox.locator('img')
+    await expect.poll(() => image.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(1600)
+    const before = (await image.boundingBox())!
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+    await page.mouse.wheel(0, -480)
+    await expect.poll(async () => (await image.boundingBox())!.width).toBeGreaterThan(before.width * 2)
+    const zoomed = (await image.boundingBox())!
+    await page.mouse.down()
+    await page.mouse.move(228, 110, { steps: 4 })
+    await page.mouse.up()
+    expect((await image.boundingBox())!.x).toBeGreaterThan(zoomed.x + 20)
+    await page.screenshot({ path: testInfo.outputPath('compact-lightbox.png') })
+    await page.keyboard.press('Space')
+    await expect(lightbox).toHaveCount(0)
+    await expect.poll(scroll).toBe(top)
+    expect(await visibleEditorText(page)).toBe(text)
+    await expect.poll(() => copySelection(page)).toBe(selection)
+
+    await frame.click({ modifiers: ['Meta'] })
+    await expect(lightbox).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(lightbox).toHaveCount(0)
+    await expect(frame).toHaveAttribute('aria-pressed', 'false')
+
+    await page.setViewportSize({ width: 1000, height: 700 })
+    await frame.click()
+    await frame.hover()
+    await frame.getByRole('button', { name: '查看大图' }).click()
+    await expect(lightbox).toBeVisible()
+    await page.mouse.click(2, 2)
+    await expect(lightbox).toHaveCount(0)
+    await expect(frame).toHaveAttribute('aria-pressed', 'true')
+    await expect(editor).toBeFocused()
+
+    await page.mouse.move(5, 5)
+    await clickLine(page, 'Image note')
+    await page.keyboard.press('End')
+    await page.keyboard.press('Space')
+    await page.keyboard.type('detail')
+    await expect(editor).toContainText('Image note detail')
+  })
+
 })
 
 test.describe('editor search and replace', () => {
