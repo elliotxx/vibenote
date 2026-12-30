@@ -1,0 +1,51 @@
+scripts/image-presentation-runtime.mjs
+  s_643817ec025e8d::t_461a6dbedaff34 2,82,91,122-132,142-159
+  s_643817ec025e8d::t_2c116ca8bc7047 3,6,13-33,36,48,55-70,75-77,164
+  s_643817ec025e8d::t_c3e81d876a3235 1,4-5,7-12,34-35,37-47,49-54,71-74,78-81,83-90,92-114,116,118,120-121,133-139,141,160-163,165-167
+  s_643817ec025e8d::t_a5e9c62ce10389 115,117,119,140
+src/editor/imageLightbox.ts
+  s_643817ec025e8d::t_9df1c23744a8dc 1-77
+src/components/EditorPane.vue
+  s_643817ec025e8d::t_8b61ba3220f68a 90
+  s_643817ec025e8d::t_f4b8ef5d1f3c2a 91,1202
+src/editor/imagePresentation.ts
+  s_643817ec025e8d::t_8b61ba3220f68a 3,167-170,173-175,177,179-186,188,192-195,197-202,204-214
+  s_643817ec025e8d::t_1c3e6129abb07b 35-36,43,46-47,126,137,142,144,146,152-156,176,187,189-191,203,216-217,220-221
+tests/e2e/editor-shortcuts.spec.ts
+  s_643817ec025e8d::t_125fb8dc7aca42 1583-1584,1586-1600,1603-1641,1643-1713,1715-1764
+  s_643817ec025e8d::t_2c116ca8bc7047 1714
+  s_643817ec025e8d::t_d728745584d887 1579-1582,1585,1601-1602,1642,1765-1767
+src/editor/imageInteractions.ts
+  s_643817ec025e8d::t_a9f1d2c8d7f9f5 1-385
+src/editor/markdownBlockPreview.ts
+  s_643817ec025e8d::t_1ae5048ab1591a 22,27,112,120,143,150,328
+src/editor/richDecorations.ts
+  s_643817ec025e8d::t_28f8d4e69b24b1 14,18,66,68,73,82,87-88,92,119,382
+src/style.css
+  s_643817ec025e8d::t_27776af6f02d94 1219-1292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "7d149aea9978239dea31cc775705258c89a81649",
+  "prompts": {},
+  "sessions": {
+    "s_643817ec025e8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c7e3-ec52-7062-8b46-2d18d583484a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "elliotxx <951376975@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_125fb8dc7aca42": 1,
+    "t_2c116ca8bc7047": 1,
+    "t_461a6dbedaff34": 1,
+    "t_8b61ba3220f68a": 1,
+    "t_9df1c23744a8dc": 1,
+    "t_a5e9c62ce10389": 1,
+    "t_c3e81d876a3235": 1
+  }
+}
