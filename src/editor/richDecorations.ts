@@ -11,11 +11,11 @@ import {
   markdownSourceField,
   type ScratchBlock,
 } from './blocks'
+import { bindImageFrame, updateImageFrame } from './imageInteractions'
 import {
-  bindImageFrame,
   imageExpanded,
   imagePresentation,
-  updateImageFrame,
+  imageSize,
   type ImageOccurrence,
 } from './imagePresentation'
 
@@ -63,12 +63,14 @@ class ImageWidget extends WidgetType {
   readonly image: ImageOccurrence
   private readonly cursor: 'left' | 'right' | null
   private readonly expanded: boolean
+  private readonly width: number | null
 
-  constructor(image: ImageOccurrence, cursor: 'left' | 'right' | null, expanded: boolean) {
+  constructor(image: ImageOccurrence, cursor: 'left' | 'right' | null, expanded: boolean, width: number | null) {
     super()
     this.image = image
     this.cursor = cursor
     this.expanded = expanded
+    this.width = width
   }
 
   private sameImage(other: ImageWidget) {
@@ -77,20 +79,20 @@ class ImageWidget extends WidgetType {
   }
 
   eq(other: ImageWidget) {
-    return this.sameImage(other) && this.cursor === other.cursor && this.expanded === other.expanded
+    return this.sameImage(other) && this.cursor === other.cursor && this.expanded === other.expanded && this.width === other.width
   }
 
   updateDOM(wrap: HTMLElement, view: EditorView, previous: ImageWidget) {
     if (!this.sameImage(previous)) return false
-    this.updateFrame(wrap, view)
+    this.updateCursor(wrap)
+    updateImageFrame(wrap, view, this.image, this.expanded)
     return true
   }
 
-  private updateFrame(wrap: HTMLElement, view: EditorView) {
+  private updateCursor(wrap: HTMLElement) {
     for (const side of ['left', 'right']) {
       wrap.classList.toggle(`image-widget-cursor-${side}`, this.cursor === side)
     }
-    updateImageFrame(wrap, view, this.image.src, this.expanded)
   }
 
   toDOM(view: EditorView) {
@@ -113,8 +115,8 @@ class ImageWidget extends WidgetType {
     const image = document.createElement('img')
     image.alt = this.image.alt || '图片'
     wrap.appendChild(image)
-    this.updateFrame(wrap, view)
     bindImageFrame(wrap, image, view, this.image, this.expanded, edit)
+    this.updateCursor(wrap)
     return wrap
   }
 }
@@ -377,7 +379,7 @@ function addImageWidgets(decorations: any[], state: any, block: ScratchBlock) {
   for (const image of (state.field(imagePresentation).liveByBlock.get(block.content.from) || []) as ImageOccurrence[]) {
     const { from, to } = image
     if (activeImageIsBeingEdited(state, from, to)) continue
-    const widget = new ImageWidget(image, activeImageCursor(state, from, to), imageExpanded(state, image))
+    const widget = new ImageWidget(image, activeImageCursor(state, from, to), imageExpanded(state, image), imageSize(state, image)?.width ?? null)
     decorations.push(Decoration.replace({ widget }).range(from, to))
   }
 }

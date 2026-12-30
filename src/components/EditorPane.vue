@@ -87,7 +87,8 @@ import {
   toggleBlockFold,
 } from '../editor/blockFold'
 import { activeImageLineField, richDecorations, setActiveImageLine } from '../editor/richDecorations'
-import { imagePointerGestures, imagePresentation, setAllImageExpansion } from '../editor/imagePresentation'
+import { imagePresentation, rememberImageWidths, setAllImageExpansion } from '../editor/imagePresentation'
+import { imagePointerGestures } from '../editor/imageInteractions'
 import { markdownBlockPreview } from '../editor/markdownBlockPreview'
 import { markdownStrongPreview } from '../editor/markdownStrongPreview'
 import { readCursorAnchor, validateCursorAnchor, writeCursorAnchor } from '../editor/cursorSession'
@@ -1198,7 +1199,7 @@ function mountEditor() {
         return { class: lastIndex % 2 === 0 ? 'last-block-even' : 'last-block-odd' }
       }),
       activeImageLineField,
-      imagePresentation,
+      editorBufferPath ? rememberImageWidths(window.localStorage, editorBufferPath) : imagePresentation,
       imagePointerGestures,
       richDecorations,
       markdownStrongPreview,
